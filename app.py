@@ -101,7 +101,7 @@ CUSTOM_CSS = """
     --asl-text-base: 0.96rem;
     --asl-text-lg: 1.15rem;
     --asl-text-xl: 1.65rem;
-    --asl-text-sign: 2.75rem;
+    --asl-text-sign: 3.1rem;
 }
 
 :root.dark,
@@ -310,11 +310,104 @@ body.dark {
     background: var(--asl-progress-fill);
     transition: width 0.08s linear;
 }
+.asl-hero-sign-wrap {
+    display: flex;
+    align-items: center;
+    gap: var(--asl-space-4);
+    margin-top: var(--asl-space-1);
+}
+.asl-hero-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 86px;
+    min-height: 86px;
+    padding: 6px 16px;
+    border-radius: var(--asl-radius-md);
+    background: var(--asl-bg-surface);
+    border: 1px solid var(--asl-border);
+}
+.asl-btn-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: var(--asl-space-2) !important;
+}
+.asl-btn-row > button,
+.asl-btn-row > div {
+    min-width: 0 !important;
+    flex: 1 1 0 !important;
+}
+.gradio-container button {
+    min-height: 42px;
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 150ms ease;
+}
+.gradio-container button:focus-visible {
+    outline: 2px solid var(--asl-accent-cyan);
+    outline-offset: 2px;
+}
+.asl-ref-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+    gap: var(--asl-space-2);
+    padding: var(--asl-space-1) 0;
+}
+.asl-ref-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: var(--asl-radius-sm);
+    border: 1px solid var(--asl-border);
+    background: var(--asl-bg-surface);
+    color: var(--asl-text-primary);
+    transition: border-color 160ms ease, background-color 160ms ease;
+}
+.asl-ref-card:hover {
+    border-color: var(--asl-accent-cyan);
+    background: var(--asl-bg-card);
+}
+.asl-ref-card-special {
+    border-color: var(--asl-info-border);
+    background: var(--asl-info-bg);
+}
+.asl-ref-key {
+    font-size: var(--asl-text-lg);
+    font-weight: 800;
+    color: var(--asl-accent-cyan);
+    line-height: 1.1;
+}
+.asl-ref-cue {
+    font-size: var(--asl-text-xs);
+    color: var(--asl-text-secondary);
+    line-height: 1.35;
+}
+@media (max-width: 768px) {
+    .asl-header {
+        flex-wrap: wrap;
+        padding: var(--asl-space-3) var(--asl-space-4);
+    }
+    .asl-header h1 {
+        font-size: 1.35rem;
+    }
+    .asl-btn-row {
+        flex-wrap: wrap !important;
+    }
+    .asl-btn-row > button,
+    .asl-btn-row > div {
+        flex: 1 1 calc(50% - 8px) !important;
+        min-height: 44px;
+    }
+    .gradio-container button {
+        min-height: 44px;
+    }
+}
 @media (prefers-reduced-motion: reduce) {
     .asl-header,
     .asl-theme-toggle,
     .asl-status-card,
-    .asl-progress-fill {
+    .asl-progress-fill,
+    .asl-ref-card,
+    .gradio-container button {
         transition: none !important;
     }
 }
@@ -688,11 +781,11 @@ function loop() {
           flat[i * 3 + 1] = Math.round(lm.y * 100000) / 100000;
           flat[i * 3 + 2] = Math.round(lm.z * 100000) / 100000;
         }
-        trigger('landmarks', { landmarks: flat });
+        trigger('landmarks', { landmarks: flat, active: true });
       } else if (!sentEmptyAfterLoss) {
         lastEmitTime = nowMs;
         sentEmptyAfterLoss = true;
-        trigger('landmarks', { landmarks: null });
+        trigger('landmarks', { landmarks: null, active: true });
       }
     }
   }
@@ -750,7 +843,7 @@ function stopCamera() {
   stopBtn.disabled = true;
   setPill("Camera Off", "asl-pill-idle");
   metrics.textContent = "0 FPS • Landmarks: --";
-  trigger('landmarks', { landmarks: null });
+  trigger('landmarks', { landmarks: null, active: false });
 }
 
 startBtn.addEventListener("click", startCamera);
@@ -864,9 +957,7 @@ def _build_header_html() -> str:
         f"{logo_tag}"
         "<div>"
         "<h1>ASL Recognition System</h1>"
-        "<p>American Sign Language Alphabet Recognition &amp; Sentence Builder "
-        "powered by <strong>MediaPipe Hands (21 Landmarks)</strong> &rarr; "
-        "<strong>60D Bone Vectors</strong> &rarr; <strong>SVM-RBF</strong></p>"
+        "<p>Recognize ASL alphabet hand signs via webcam or image upload and build sentences in real time.</p>"
         "</div>"
         "</div>"
         '<button type="button" id="asl-theme-toggle" class="asl-theme-toggle" aria-label="Toggle Light/Dark theme" aria-pressed="false">'
@@ -875,6 +966,79 @@ def _build_header_html() -> str:
         "</button>"
         "</div>"
     )
+
+
+_ICON_CAMERA_OFF = (
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>'
+    '<path d="m1 1 22 22"/><path d="M23 7l-7 5 7 5V7z"/></svg>'
+)
+_ICON_HAND_WARN = (
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/>'
+    '<line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+)
+_ICON_RECOGNIZING = (
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>'
+)
+_ICON_CONFIRMED = (
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M20 6 9 17l-5-5"/></svg>'
+)
+_ICON_ERROR = (
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>'
+)
+
+ASL_REFERENCE_ITEMS: tuple[tuple[str, str, bool], ...] = (
+    ("A", "Closed fist, thumb upright on side", False),
+    ("B", "4 fingers straight up, thumb tucked", False),
+    ("C", "All fingers curved in a C arc", False),
+    ("D", "Index up, thumb & middle touch", False),
+    ("E", "Fingers curled down onto thumb", False),
+    ("F", "Thumb & index circle, 3 fingers up", False),
+    ("G", "Index & thumb point sideways", False),
+    ("H", "Index & middle point sideways", False),
+    ("I", "Pinky straight up, fist closed", False),
+    ("J", "Pinky extended, curved J pose", False),
+    ("K", "Index & middle V, thumb between", False),
+    ("L", "Index up + thumb out in L shape", False),
+    ("M", "3 fingers draped over thumb", False),
+    ("N", "2 fingers draped over thumb", False),
+    ("O", "All fingertips meet thumb in O", False),
+    ("P", "K pose tilted downward", False),
+    ("Q", "G pose tilted downward", False),
+    ("R", "Index & middle crossed upright", False),
+    ("S", "Closed fist, thumb across front", False),
+    ("T", "Fist with thumb under index", False),
+    ("U", "Index & middle straight together", False),
+    ("V", "Index & middle spread in V", False),
+    ("W", "Index, middle & ring spread up", False),
+    ("X", "Index hooked, other fingers closed", False),
+    ("Y", "Thumb & pinky extended out", False),
+    ("Z", "Index pointing out, others closed", False),
+    ("space", "Open palm angled up-left (adds space)", True),
+    ("del", "Fingers angled down-left (deletes char)", True),
+)
+
+
+def _build_asl_reference_html() -> str:
+    cards = []
+    for sign, cue, is_special in ASL_REFERENCE_ITEMS:
+        cls = "asl-ref-card asl-ref-card-special" if is_special else "asl-ref-card"
+        cards.append(
+            f'<div class="{cls}">'
+            f'<div class="asl-ref-key">{html.escape(sign)}</div>'
+            f'<div class="asl-ref-cue">{html.escape(cue)}</div>'
+            "</div>"
+        )
+    return f'<div class="asl-ref-grid">{"".join(cards)}</div>'
 
 
 def _format_confidence(confidence: float | None, supports_proba: bool) -> str:
@@ -887,7 +1051,7 @@ def _render_image_status_html(result: InferenceResult, supports_proba: bool) -> 
     if not result.is_valid_input:
         return (
             '<div class="asl-status-card">'
-            '<span class="asl-status-badge asl-badge-err">Invalid Input</span>'
+            f'<span class="asl-status-badge asl-badge-err">{_ICON_ERROR} Invalid Input</span>'
             f'<div class="asl-pred-meta">{html.escape(result.status_message)}</div>'
             "</div>"
         )
@@ -895,7 +1059,7 @@ def _render_image_status_html(result: InferenceResult, supports_proba: bool) -> 
     if not result.hand_detected:
         return (
             '<div class="asl-status-card">'
-            '<span class="asl-status-badge asl-badge-warn">No Hand Detected</span>'
+            f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} No Hand Detected</span>'
             '<div class="asl-pred-meta">No hand landmarks were detected. '
             "Ensure a single hand is clearly visible, well-lit, and inside the frame.</div>"
             "</div>"
@@ -905,11 +1069,11 @@ def _render_image_status_html(result: InferenceResult, supports_proba: bool) -> 
     conf_text = html.escape(_format_confidence(result.confidence, supports_proba))
     return (
         '<div class="asl-status-card">'
-        '<span class="asl-status-badge asl-badge-ok">Hand Detected</span>'
-        '<div class="asl-pred-row">'
-        f'<div class="asl-pred-sign">{label_text}</div>'
-        f'<div class="asl-pred-meta">Confidence: <strong>{conf_text}</strong> '
-        f"&bull; Latency: {result.latency_ms:.1f} ms</div>"
+        f'<span class="asl-status-badge asl-badge-ok">{_ICON_CONFIRMED} Hand Detected</span>'
+        '<div class="asl-hero-sign-wrap">'
+        f'<div class="asl-hero-box"><span class="asl-pred-sign">{label_text}</span></div>'
+        f'<div class="asl-pred-meta">Confidence: <strong>{conf_text}</strong><br/>'
+        f"Latency: {result.latency_ms:.1f} ms</div>"
         "</div>"
         "</div>"
     )
@@ -922,20 +1086,28 @@ def _render_webcam_status_html(
     confidence: float | None,
     update: SentenceUpdateResult,
     supports_proba: bool,
+    camera_active: bool = True,
 ) -> str:
-    if not is_valid_input:
+    if not camera_active or not is_valid_input:
         return (
             '<div class="asl-status-card">'
-            '<span class="asl-status-badge asl-badge-warn">Waiting for Webcam</span>'
-            '<div class="asl-pred-meta">Start the browser webcam stream to begin recognition.</div>'
+            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Camera Off</span>'
+            '<div class="asl-hero-sign-wrap">'
+            '<div class="asl-hero-box"><span class="asl-pred-sign">&ndash;</span></div>'
+            '<div class="asl-pred-meta">Click <strong>Start Webcam</strong> on the left to begin real-time ASL recognition.</div>'
+            "</div>"
+            '<div class="asl-progress-track"><div class="asl-progress-fill" style="width:0%"></div></div>'
             "</div>"
         )
 
     if not hand_detected:
         return (
             '<div class="asl-status-card">'
-            '<span class="asl-status-badge asl-badge-warn">No Hand Detected</span>'
+            f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} No Hand Detected</span>'
+            '<div class="asl-hero-sign-wrap">'
+            '<div class="asl-hero-box"><span class="asl-pred-sign">?</span></div>'
             f'<div class="asl-pred-meta">{html.escape(update.status_message)}</div>'
+            "</div>"
             '<div class="asl-progress-track"><div class="asl-progress-fill" style="width:0%"></div></div>'
             "</div>"
         )
@@ -945,15 +1117,21 @@ def _render_webcam_status_html(
     conf_text = html.escape(_format_confidence(confidence, supports_proba))
     pct = max(0, min(100, int(round(update.dwell_progress * 100))))
 
+    is_confirmed = update.committed_action is not None or pct >= 100
+    badge_cls = "asl-badge-ok" if is_confirmed else "asl-badge-info"
+    badge_icon = _ICON_CONFIRMED if is_confirmed else _ICON_RECOGNIZING
+    badge_label = "Sign Confirmed" if is_confirmed else "Recognizing"
+
     return (
         '<div class="asl-status-card">'
-        '<span class="asl-status-badge asl-badge-ok">Hand Detected</span>'
-        '<div class="asl-pred-row">'
-        f'<div class="asl-pred-sign">{raw_text}</div>'
-        f'<div class="asl-pred-meta">Smoothed: <strong>{stable_text}</strong> '
-        f"&bull; Confidence: <strong>{conf_text}</strong></div>"
+        f'<span class="asl-status-badge {badge_cls}">{badge_icon} {badge_label}</span>'
+        '<div class="asl-hero-sign-wrap">'
+        f'<div class="asl-hero-box"><span class="asl-pred-sign">{raw_text}</span></div>'
+        '<div class="asl-pred-meta">'
+        f"Smoothed: <strong>{stable_text}</strong> &bull; Confidence: <strong>{conf_text}</strong><br/>"
+        f"{html.escape(update.status_message)}"
         "</div>"
-        f'<div class="asl-pred-meta" style="margin-top:6px;">{html.escape(update.status_message)}</div>'
+        "</div>"
         f'<div class="asl-progress-track"><div class="asl-progress-fill" style="width:{pct}%"></div></div>'
         "</div>"
     )
@@ -989,7 +1167,7 @@ def _build_about_markdown(predictor: ASLPredictor) -> str:
 ### System Pipeline
 1. **Hand Landmark Extraction:** MediaPipe Hands detects up to 1 hand and extracts **21 3D landmarks** `(x, y, z)`.
 2. **60D Bone Vector Representation:** Computes `landmarks[child] - landmarks[parent]` across **20 anatomical bone pairs** (`20 × 3 = 60` features) without extra geometric normalization.
-3. **Classification (`Pipeline`):** Pre-trained Scikit-learn pipeline (`{steps_md}`) standardizes the 60D vector and classifies with an RBF-kernel Support Vector Machine.
+3. **Classification (`Pipeline`):** Pre-trained Scikit-learn pipeline ({steps_md}) standardizes the 60D vector and classifies with an RBF-kernel Support Vector Machine.
 4. **No-Hand / Nothing Handling:** When MediaPipe detects no hand, inference stops immediately and returns a *No hand detected* state instead of feeding a zero-padded vector to the SVM.
 5. **Temporal Filtering & Dwell Time:** Webcam streaming uses majority-vote frame smoothing, a confidence threshold, a configurable Dwell Time lock, and anti-repeat protection so steady signs are added cleanly once.
 
@@ -1085,7 +1263,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                         )
                         image_status = gr.HTML(
                             '<div class="asl-status-card">'
-                            '<span class="asl-status-badge asl-badge-warn">Ready</span>'
+                            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Ready</span>'
                             '<div class="asl-pred-meta">Upload an ASL hand image or select an example below.</div>'
                             "</div>"
                         )
@@ -1094,7 +1272,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             label="Confidence & Top Predictions",
                         )
 
-                with gr.Row():
+                with gr.Row(elem_classes=["asl-btn-row"]):
                     add_img_sign_btn = gr.Button(
                         "Add Predicted Sign to Sentence", variant="secondary"
                     )
@@ -1122,13 +1300,8 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             # TAB 2: REAL-TIME WEBCAM
             # -----------------------------------------------------------------
             with gr.Tab("Real-time Webcam"):
-                gr.Markdown(
-                    "MediaPipe **HandLandmarker** runs directly in your browser (drawing the 21-landmark skeleton on Canvas) "
-                    "and sends only 63 coordinates to the server SVM-RBF classifier. "
-                    "Hold a sign steady until the **Dwell Time** bar fills."
-                )
                 with gr.Row():
-                    with gr.Column(scale=1):
+                    with gr.Column(scale=6):
                         webcam_widget = gr.HTML(
                             value="",
                             html_template=WEBCAM_JS_HTML_TEMPLATE,
@@ -1136,52 +1309,21 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             js_on_load=WEBCAM_JS_ON_LOAD,
                             elem_id="asl-browser-webcam",
                         )
-                        with gr.Accordion("Streaming & Stabilization Settings", open=True):
-                            dwell_slider = gr.Slider(
-                                minimum=0.3,
-                                maximum=3.0,
-                                value=1.2,
-                                step=0.1,
-                                label="Dwell Time (seconds)",
-                                info="Duration a smoothed sign must remain steady to be added.",
-                            )
-                            conf_slider = gr.Slider(
-                                minimum=0.10,
-                                maximum=0.95,
-                                value=0.45,
-                                step=0.05,
-                                label="Confidence Threshold",
-                                info="Frames below this confidence are filtered out.",
-                            )
-                            window_slider = gr.Slider(
-                                minimum=1,
-                                maximum=11,
-                                value=5,
-                                step=2,
-                                label="Temporal Smoothing Window (frames)",
-                            )
-                            webcam_flip = gr.Checkbox(
-                                value=False,
-                                label="Extra Horizontal Flip",
-                                info="Browser camera uses selfie orientation by default; enable only if your camera feed appears inverted.",
-                            )
 
-                    with gr.Column(scale=1):
+                    with gr.Column(scale=5):
                         webcam_status = gr.HTML(
                             '<div class="asl-status-card">'
-                            '<span class="asl-status-badge asl-badge-warn">Waiting for Webcam</span>'
-                            '<div class="asl-pred-meta">Click the camera icon on the left panel to start streaming.</div>'
+                            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Camera Off</span>'
+                            '<div class="asl-hero-sign-wrap">'
+                            '<div class="asl-hero-box"><span class="asl-pred-sign">&ndash;</span></div>'
+                            '<div class="asl-pred-meta">Click <strong>Start Webcam</strong> on the left to begin real-time ASL recognition.</div>'
+                            "</div>"
+                            '<div class="asl-progress-track"><div class="asl-progress-fill" style="width:0%"></div></div>'
                             "</div>"
                         )
                         webcam_probs = gr.Label(
                             num_top_classes=5,
                             label="Live Confidence",
-                        )
-                        webcam_dwell_note = gr.Textbox(
-                            label="Stabilizer Status",
-                            value="Waiting for webcam stream...",
-                            interactive=False,
-                            lines=1,
                         )
                         webcam_sentence = gr.Textbox(
                             label="Live Session Sentence",
@@ -1189,11 +1331,52 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             interactive=False,
                             lines=2,
                         )
-                        with gr.Row():
+                        webcam_dwell_note = gr.Textbox(
+                            label="Stabilizer Status",
+                            value="Camera off — click Start Webcam to begin",
+                            interactive=False,
+                            lines=1,
+                        )
+                        with gr.Row(elem_classes=["asl-btn-row"]):
                             wc_space_btn = gr.Button("Space")
                             wc_del_btn = gr.Button("Delete")
                             wc_clear_btn = gr.Button("Clear")
-                            wc_reset_btn = gr.Button("Reset Stabilizer")
+                            wc_reset_btn = gr.Button("Reset")
+
+                with gr.Accordion("Streaming & Stabilization Settings", open=False):
+                    with gr.Row():
+                        dwell_slider = gr.Slider(
+                            minimum=0.3,
+                            maximum=3.0,
+                            value=1.2,
+                            step=0.1,
+                            label="Dwell Time (seconds)",
+                            info="Duration a smoothed sign must remain steady to be added.",
+                        )
+                        conf_slider = gr.Slider(
+                            minimum=0.10,
+                            maximum=0.95,
+                            value=0.45,
+                            step=0.05,
+                            label="Confidence Threshold",
+                            info="Frames below this confidence are filtered out.",
+                        )
+                    with gr.Row():
+                        window_slider = gr.Slider(
+                            minimum=1,
+                            maximum=11,
+                            value=5,
+                            step=2,
+                            label="Temporal Smoothing Window (frames)",
+                        )
+                        webcam_flip = gr.Checkbox(
+                            value=False,
+                            label="Extra Horizontal Flip",
+                            info="Browser camera uses selfie orientation by default; enable only if your camera feed appears inverted.",
+                        )
+
+                with gr.Accordion("ASL Sign Reference Guide (A–Z, Space, Delete)", open=False):
+                    gr.HTML(_build_asl_reference_html())
 
             # -----------------------------------------------------------------
             # TAB 3: SENTENCE BUILDER
@@ -1221,7 +1404,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                         interactive=False,
                         lines=1,
                     )
-                with gr.Row():
+                with gr.Row(elem_classes=["asl-btn-row"]):
                     sb_space_btn = gr.Button("Space", variant="secondary")
                     sb_del_btn = gr.Button("Delete", variant="secondary")
                     sb_clear_btn = gr.Button("Clear", variant="stop")
@@ -1349,6 +1532,9 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             landmarks = (
                 raw_evt.get("landmarks") if isinstance(raw_evt, dict) else raw_evt
             )
+            cam_active = (
+                bool(raw_evt.get("active", True)) if isinstance(raw_evt, dict) else True
+            )
 
             # Raw browser <video> is unmirrored; apply mirror_x=True by default to match
             # cv2.flip(frame, 1) from webcam_model_bone.py unless Extra Horizontal Flip is toggled.
@@ -1368,6 +1554,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                 result.predicted_label,
                 result.confidence,
                 update,
+                cam_active,
             )
 
             if result.hand_detected and predictor.supports_proba:
@@ -1400,11 +1587,16 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                     gr.skip(),
                 )
 
-            seq, is_valid, hand_detected, pred_label, conf, update = snap
+            seq, is_valid, hand_detected, pred_label, conf, update, cam_active = snap
             cache["rendered_seq"] = seq
             state = _ensure_builder(builder)
             current_text = state.text
 
+            dwell_text = (
+                "Camera off — click Start Webcam to begin"
+                if not cam_active
+                else update.status_message
+            )
             new_fields = {
                 "status": _render_webcam_status_html(
                     is_valid,
@@ -1413,12 +1605,13 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                     conf,
                     update,
                     predictor.supports_proba,
+                    camera_active=cam_active,
                 ),
-                "dwell": update.status_message,
+                "dwell": dwell_text,
                 "img_sent": current_text,
                 "sb_sent": current_text,
                 "char_cnt": _format_char_count(current_text),
-                "action": update.committed_action or update.status_message,
+                "action": update.committed_action or dwell_text,
             }
             prev = cache.setdefault("rendered_fields", {})
             outputs: list[Any] = []
