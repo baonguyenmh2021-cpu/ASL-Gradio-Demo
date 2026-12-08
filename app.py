@@ -201,6 +201,37 @@ body.dark {
     color: var(--asl-text-primary);
     font-weight: 600;
 }
+.asl-theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    min-height: 40px;
+    border-radius: 999px;
+    border: 1px solid var(--asl-border);
+    background: var(--asl-bg-card);
+    color: var(--asl-text-primary);
+    font-family: var(--asl-font-sans);
+    font-size: var(--asl-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: var(--asl-shadow-sm);
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+.asl-theme-toggle:hover {
+    background: var(--asl-bg-surface);
+    border-color: var(--asl-accent-cyan);
+}
+.asl-theme-toggle:focus-visible {
+    outline: 2px solid var(--asl-accent-cyan);
+    outline-offset: 2px;
+}
+.asl-theme-toggle svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
 .asl-status-card {
     padding: var(--asl-space-4);
     border-radius: var(--asl-radius-md);
@@ -281,6 +312,7 @@ body.dark {
 }
 @media (prefers-reduced-motion: reduce) {
     .asl-header,
+    .asl-theme-toggle,
     .asl-status-card,
     .asl-progress-fill {
         transition: none !important;
@@ -751,6 +783,76 @@ def _ensure_ui_state(ui_state: dict[str, Any] | None) -> dict[str, Any]:
     return ui_state if isinstance(ui_state, dict) else create_session_ui_state()
 
 
+HEADER_THEME_JS = """
+const btn = element.querySelector("#asl-theme-toggle");
+const iconSlot = element.querySelector("#asl-theme-icon");
+const labelSlot = element.querySelector("#asl-theme-label");
+const STORAGE_KEY = "asl-theme-mode";
+
+const SUN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+const MOON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+function readSavedTheme() {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch (_err) {
+    return null;
+  }
+}
+
+function saveTheme(mode) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, mode);
+  } catch (_err) {
+    // Ignore storage quota or private-browsing errors
+  }
+}
+
+function resolveInitialDark() {
+  const saved = readSavedTheme();
+  if (saved === "dark") return true;
+  if (saved === "light") return false;
+  const queryTheme = new URLSearchParams(window.location.search).get("__theme");
+  if (queryTheme === "dark") return true;
+  if (queryTheme === "light") return false;
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+}
+
+function applyTheme(isDark) {
+  document.body.classList.toggle("dark", isDark);
+  if (btn) {
+    btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+    btn.setAttribute("title", isDark ? "Switch to Light Mode" : "Switch to Dark Mode");
+  }
+  if (iconSlot) {
+    iconSlot.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+  }
+  if (labelSlot) {
+    labelSlot.textContent = isDark ? "Light" : "Dark";
+  }
+}
+
+applyTheme(resolveInitialDark());
+
+if (btn) {
+  btn.addEventListener("click", () => {
+    const nextDark = !document.body.classList.contains("dark");
+    applyTheme(nextDark);
+    saveTheme(nextDark ? "dark" : "light");
+  });
+}
+
+if (window.matchMedia) {
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", (event) => {
+    if (readSavedTheme() === null) {
+      applyTheme(event.matches);
+    }
+  });
+}
+"""
+
+
 def _build_header_html() -> str:
     logo_tag = ""
     if LOGO_PATH.is_file():
@@ -767,6 +869,10 @@ def _build_header_html() -> str:
         "<strong>60D Bone Vectors</strong> &rarr; <strong>SVM-RBF</strong></p>"
         "</div>"
         "</div>"
+        '<button type="button" id="asl-theme-toggle" class="asl-theme-toggle" aria-label="Toggle Light/Dark theme" aria-pressed="false">'
+        '<span id="asl-theme-icon"></span>'
+        '<span id="asl-theme-label">Dark</span>'
+        "</button>"
         "</div>"
     )
 
@@ -914,7 +1020,11 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             startup_error = str(exc)
 
     with gr.Blocks(title="ASL Recognition System", analytics_enabled=False) as demo:
-        gr.HTML(_build_header_html())
+        gr.HTML(
+            _build_header_html(),
+            js_on_load=HEADER_THEME_JS,
+            elem_id="asl-header-bar",
+        )
 
         if startup_error is not None or predictor is None:
             gr.Markdown(
