@@ -41,6 +41,10 @@ BONES: tuple[tuple[int, int], ...] = (
 
 EXPECTED_NUM_LANDMARKS = 21
 EXPECTED_FEATURE_DIM = len(BONES) * 3  # 20 * 3 = 60
+WEBCAM_MAX_WIDTH = 320
+WEBCAM_MAX_HEIGHT = 240
+DEFAULT_SESSION_TTL_SECONDS = 1800.0
+DEFAULT_MAX_SESSIONS = 128
 
 # Default 28-class mapping matching integer classes_ 0..27 in Best_SVM_RBF_5_bone.pkl:
 # 0..25 -> 'A'..'Z', 26 -> 'del', 27 -> 'space'
@@ -73,6 +77,30 @@ class InferenceResult:
     status_message: str = ""
     latency_ms: float = 0.0
     is_valid_input: bool = True
+
+
+@dataclass(slots=True)
+class _SessionDetectorEntry:
+    """Holds one MediaPipe tracking Hands instance and lock per user session."""
+
+    hands: Any
+    lock: threading.Lock
+    last_used: float
+
+
+def resize_keep_aspect(
+    rgb: np.ndarray,
+    max_width: int = WEBCAM_MAX_WIDTH,
+    max_height: int = WEBCAM_MAX_HEIGHT,
+) -> np.ndarray:
+    """Downscale an RGB frame to fit within (max_width, max_height) preserving aspect ratio."""
+    h, w = rgb.shape[:2]
+    if w <= max_width and h <= max_height:
+        return rgb
+    scale = min(max_width / w, max_height / h)
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    return cv2.resize(rgb, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
 def load_class_mapping(
@@ -251,10 +279,14 @@ class ASLPredictor:
         min_detection_confidence: float = 0.5,
         min_tracking_confidence: float = 0.5,
         init_mediapipe: bool = True,
+        session_ttl_seconds: float = DEFAULT_SESSION_TTL_SECONDS,
+        max_sessions: int = DEFAULT_MAX_SESSIONS,
     ) -> None:
         self.model_path = Path(model_path)
         self.min_detection_confidence = float(min_detection_confidence)
         self.min_tracking_confidence = float(min_tracking_confidence)
+        self._session_ttl_seconds = float(session_ttl_seconds)
+        self._max_sessions = int(max_sessions)
 
         self.pipeline = self._load_pipeline(self.model_path)
         self.raw_classes = list(getattr(self.pipeline, "classes_", []))
@@ -279,8 +311,10 @@ class ASLPredictor:
         self._mp_draw = mp.solutions.drawing_utils
         self._image_lock = threading.Lock()
         self._webcam_lock = threading.Lock()
+        self._session_lock = threading.Lock()
         self._static_hands: Any = None
         self._webcam_hands: Any = None
+        self._session_detectors: dict[str, _SessionDetectorEntry] = {}
 
         if init_mediapipe:
             self._init_mediapipe_detectors()
@@ -305,6 +339,19 @@ class ASLPredictor:
             )
         return pipeline
 
+    def _create_tracking_hands(self) -> Any:
+        try:
+            return self._mp_hands.Hands(
+                static_image_mode=False,
+                max_num_hands=1,
+                min_detection_confidence=self.min_detection_confidence,
+                min_tracking_confidence=self.min_tracking_confidence,
+            )
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            raise MediaPipeInitError(
+                f"Failed to initialize MediaPipe Hands tracking detector: {exc}"
+            ) from exc
+
     def _init_mediapipe_detectors(self) -> None:
         try:
             self._static_hands = self._mp_hands.Hands(
@@ -312,18 +359,71 @@ class ASLPredictor:
                 max_num_hands=1,
                 min_detection_confidence=self.min_detection_confidence,
             )
-            # Stateless per-frame detection in streaming ensures concurrent browser
-            # sessions never cross-contaminate MediaPipe tracking state.
-            self._webcam_hands = self._mp_hands.Hands(
-                static_image_mode=True,
-                max_num_hands=1,
-                min_detection_confidence=self.min_detection_confidence,
-                min_tracking_confidence=self.min_tracking_confidence,
-            )
+            # Tracking mode for single-caller / non-session webcam fallback.
+            self._webcam_hands = self._create_tracking_hands()
+        except MediaPipeInitError:
+            raise
         except Exception as exc:  # pragma: no cover - defensive boundary
             raise MediaPipeInitError(
                 f"Failed to initialize MediaPipe Hands: {exc}"
             ) from exc
+
+    def _get_session_detector(self, session_id: str) -> tuple[Any, threading.Lock]:
+        """Return or create a dedicated tracking Hands instance for a session."""
+        now = time.monotonic()
+        evicted: list[_SessionDetectorEntry] = []
+        with self._session_lock:
+            expired_keys = [
+                sid
+                for sid, entry in self._session_detectors.items()
+                if sid != session_id and (now - entry.last_used) > self._session_ttl_seconds
+            ]
+            for sid in expired_keys:
+                evicted.append(self._session_detectors.pop(sid))
+
+            entry = self._session_detectors.get(session_id)
+            if entry is None:
+                while len(self._session_detectors) >= self._max_sessions:
+                    oldest_sid = min(
+                        self._session_detectors,
+                        key=lambda sid: self._session_detectors[sid].last_used,
+                    )
+                    evicted.append(self._session_detectors.pop(oldest_sid))
+                entry = _SessionDetectorEntry(
+                    hands=self._create_tracking_hands(),
+                    lock=threading.Lock(),
+                    last_used=now,
+                )
+                self._session_detectors[session_id] = entry
+            else:
+                entry.last_used = now
+
+        for stale in evicted:
+            self._close_entry(stale)
+        return entry.hands, entry.lock
+
+    @staticmethod
+    def _close_entry(entry: _SessionDetectorEntry) -> None:
+        with entry.lock:
+            if entry.hands is not None and hasattr(entry.hands, "close"):
+                entry.hands.close()
+                entry.hands = None
+
+    def release_session(self, session_id: str | None) -> bool:
+        """Close and remove the MediaPipe Hands tracking detector for a finished session."""
+        if not session_id:
+            return False
+        with self._session_lock:
+            entry = self._session_detectors.pop(session_id, None)
+        if entry is None:
+            return False
+        self._close_entry(entry)
+        return True
+
+    def active_session_count(self) -> int:
+        """Return number of active per-session MediaPipe tracking detectors."""
+        with self._session_lock:
+            return len(self._session_detectors)
 
     def map_label(self, raw_class: Any) -> str:
         """Map a raw model class value to a human-readable ASL label."""
@@ -400,6 +500,8 @@ class ASLPredictor:
         lock: threading.Lock,
         flip_horizontal: bool = False,
         top_k: int = 5,
+        draw_skeleton: bool = True,
+        max_size: tuple[int, int] | None = None,
     ) -> InferenceResult:
         start = time.perf_counter()
         rgb = validate_and_prepare_rgb_image(image)
@@ -410,6 +512,9 @@ class ASLPredictor:
                 status_message="Invalid or empty image input.",
                 is_valid_input=False,
             )
+
+        if max_size is not None:
+            rgb = resize_keep_aspect(rgb, max_width=max_size[0], max_height=max_size[1])
 
         if flip_horizontal:
             rgb = cv2.flip(rgb, 1)
@@ -430,7 +535,7 @@ class ASLPredictor:
                 raw_class=None,
                 confidence=None,
                 top_probabilities={},
-                annotated_image=rgb,
+                annotated_image=rgb if draw_skeleton else None,
                 bone_vector=None,
                 status_message="No hand detected in frame.",
                 latency_ms=elapsed_ms,
@@ -444,7 +549,9 @@ class ASLPredictor:
             bone_vector,
             top_k=top_k,
         )
-        annotated = self._draw_hand_skeleton(rgb, hand_landmarks)
+        annotated = (
+            self._draw_hand_skeleton(rgb, hand_landmarks) if draw_skeleton else None
+        )
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
         return InferenceResult(
@@ -473,6 +580,8 @@ class ASLPredictor:
             lock=self._image_lock,
             flip_horizontal=flip_horizontal,
             top_k=top_k,
+            draw_skeleton=True,
+            max_size=None,
         )
 
     def predict_webcam_frame(
@@ -480,14 +589,26 @@ class ASLPredictor:
         frame: Any,
         flip_horizontal: bool = False,
         top_k: int = 5,
+        session_id: str | None = None,
+        draw_skeleton: bool = False,
+        resize_to: tuple[int, int] | None = (WEBCAM_MAX_WIDTH, WEBCAM_MAX_HEIGHT),
     ) -> InferenceResult:
         """Run ASL sign prediction on a single browser webcam frame."""
+        if session_id:
+            detector, lock = self._get_session_detector(session_id)
+        else:
+            if self._webcam_hands is None:
+                self._init_mediapipe_detectors()
+            detector, lock = self._webcam_hands, self._webcam_lock
+
         return self._run_frame_inference(
             image=frame,
-            detector=self._webcam_hands,
-            lock=self._webcam_lock,
+            detector=detector,
+            lock=lock,
             flip_horizontal=flip_horizontal,
             top_k=top_k,
+            draw_skeleton=draw_skeleton,
+            max_size=resize_to,
         )
 
     def get_model_summary(self) -> dict[str, Any]:
@@ -510,12 +631,17 @@ class ASLPredictor:
         }
 
     def close(self) -> None:
-        """Release MediaPipe graph resources."""
+        """Release MediaPipe graph resources across global and session detectors."""
         for attr in ("_static_hands", "_webcam_hands"):
             detector = getattr(self, attr, None)
             if detector is not None and hasattr(detector, "close"):
                 detector.close()
                 setattr(self, attr, None)
+        with self._session_lock:
+            entries = list(self._session_detectors.values())
+            self._session_detectors.clear()
+        for entry in entries:
+            self._close_entry(entry)
 
 
 _PREDICTOR_LOCK = threading.Lock()

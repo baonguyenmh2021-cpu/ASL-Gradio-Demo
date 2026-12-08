@@ -22,6 +22,7 @@ from inference import (
     ModelLoadError,
     compute_bone_features,
     extract_landmarks_array,
+    resize_keep_aspect,
     validate_and_prepare_rgb_image,
 )
 from sentence_builder import SentenceBuilder
@@ -258,7 +259,85 @@ def test_session_builders_are_isolated() -> None:
     assert s2.text == ""
 
 
+def test_resize_keep_aspect_preserves_ratio_and_bounds() -> None:
+    img_4_3 = np.zeros((480, 640, 3), dtype=np.uint8)
+    r1 = resize_keep_aspect(img_4_3, max_width=320, max_height=240)
+    assert r1.shape == (240, 320, 3)
+
+    img_16_9 = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    r2 = resize_keep_aspect(img_16_9, max_width=320, max_height=240)
+    assert r2.shape == (180, 320, 3)
+
+    small = np.zeros((150, 200, 3), dtype=np.uint8)
+    r3 = resize_keep_aspect(small, max_width=320, max_height=240)
+    assert r3 is small
+
+
+def test_per_session_tracking_detector_isolation_and_cleanup() -> None:
+    local_pred = ASLPredictor(model_path=DEFAULT_MODEL_PATH)
+    try:
+        sample_b = Path(__file__).resolve().parent.parent / "assets" / "examples" / "sample_B.jpg"
+        assert local_pred.active_session_count() == 0
+
+        res1 = local_pred.predict_webcam_frame(sample_b, session_id="sess-1", draw_skeleton=False)
+        res2 = local_pred.predict_webcam_frame(sample_b, session_id="sess-2", draw_skeleton=False)
+
+        assert res1.hand_detected is True and res1.predicted_label == "B"
+        assert res2.hand_detected is True and res2.predicted_label == "B"
+        assert res1.annotated_image is None
+        assert local_pred.active_session_count() == 2
+
+        d1, lock1 = local_pred._get_session_detector("sess-1")
+        d2, lock2 = local_pred._get_session_detector("sess-2")
+        assert d1 is not d2
+        assert lock1 is not lock2
+
+        assert local_pred.release_session("sess-1") is True
+        assert local_pred.release_session("sess-1") is False
+        assert local_pred.active_session_count() == 1
+
+        assert local_pred.release_session("sess-2") is True
+        assert local_pred.active_session_count() == 0
+    finally:
+        local_pred.close()
+
+
+def test_argmax_equivalence_check_on_support_vectors(predictor: ASLPredictor) -> None:
+    import warnings
+
+    scaler = predictor.pipeline.named_steps["scaler"]
+    clf = predictor.pipeline.named_steps["clf"]
+    raw_sv = scaler.inverse_transform(clf.support_vectors_)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=UserWarning)
+        preds = predictor.pipeline.predict(raw_sv)
+        probs = predictor.pipeline.predict_proba(raw_sv)
+    argmax_preds = predictor.pipeline.classes_[np.argmax(probs, axis=1)]
+    mismatches = int(np.sum(preds != argmax_preds))
+    # Platt scaling in SVC(probability=True) can disagree with decision_function argmax,
+    # confirming why predict() must be retained for exact label fidelity.
+    assert mismatches > 0
+
+
 def test_gradio_blocks_app_constructs_cleanly(predictor: ASLPredictor) -> None:
     demo = create_demo(predictor=predictor)
     assert demo is not None
     assert demo.title == "ASL Recognition System"
+
+    cfg = demo.get_config_file()
+    stream_deps = [
+        dep for dep in cfg["dependencies"]
+        if any(len(t) >= 2 and t[1] == "stream" for t in dep.get("targets", []))
+    ]
+    unload_deps = [
+        dep for dep in cfg["dependencies"]
+        if any(len(t) >= 2 and t[1] == "unload" for t in dep.get("targets", []))
+    ]
+    assert len(stream_deps) == 1
+    stream_dep = stream_deps[0]
+    assert stream_dep["trigger_mode"] == "once"
+    assert stream_dep["stream_every"] == 0.05
+    assert stream_dep.get("concurrency_limit") is None
+    assert demo.fns[stream_dep["id"]].concurrency_limit is None
+    assert len(stream_dep["outputs"]) == 2
+    assert len(unload_deps) == 1

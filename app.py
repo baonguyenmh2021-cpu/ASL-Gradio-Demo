@@ -130,8 +130,23 @@ def create_session_builder() -> SentenceBuilder:
     return SentenceBuilder()
 
 
+def create_session_ui_state() -> dict[str, Any]:
+    """Factory creating per-session UI snapshot cache for throttled timer updates."""
+    return {
+        "seq": 0,
+        "rendered_seq": 0,
+        "snapshot": None,
+        "last_empty_probs": False,
+        "rendered_fields": {},
+    }
+
+
 def _ensure_builder(builder: SentenceBuilder | None) -> SentenceBuilder:
     return builder if isinstance(builder, SentenceBuilder) else SentenceBuilder()
+
+
+def _ensure_ui_state(ui_state: dict[str, Any] | None) -> dict[str, Any]:
+    return ui_state if isinstance(ui_state, dict) else create_session_ui_state()
 
 
 def _build_header_html() -> str:
@@ -191,11 +206,14 @@ def _render_image_status_html(result: InferenceResult, supports_proba: bool) -> 
 
 
 def _render_webcam_status_html(
-    result: InferenceResult,
+    is_valid_input: bool,
+    hand_detected: bool,
+    predicted_label: str | None,
+    confidence: float | None,
     update: SentenceUpdateResult,
     supports_proba: bool,
 ) -> str:
-    if not result.is_valid_input:
+    if not is_valid_input:
         return (
             '<div class="asl-status-card">'
             '<span class="asl-status-badge asl-badge-warn">Waiting for Webcam</span>'
@@ -203,7 +221,7 @@ def _render_webcam_status_html(
             "</div>"
         )
 
-    if not result.hand_detected:
+    if not hand_detected:
         return (
             '<div class="asl-status-card">'
             '<span class="asl-status-badge asl-badge-warn">No Hand Detected</span>'
@@ -212,9 +230,9 @@ def _render_webcam_status_html(
             "</div>"
         )
 
-    raw_text = html.escape(result.predicted_label or "-")
+    raw_text = html.escape(predicted_label or "-")
     stable_text = html.escape(update.smoothed_label or "Stabilizing...")
-    conf_text = html.escape(_format_confidence(result.confidence, supports_proba))
+    conf_text = html.escape(_format_confidence(confidence, supports_proba))
     pct = max(0, min(100, int(round(update.dwell_progress * 100))))
 
     return (
@@ -303,7 +321,9 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             return demo
 
         session_builder = gr.State(create_session_builder)
+        session_ui_state = gr.State(create_session_ui_state)
         last_image_label = gr.State(None)
+        ui_timer = gr.Timer(value=0.4)
 
         # Shared sentence synchronization outputs (updated together per session)
         def _sync_sentence_outputs(
@@ -398,7 +418,15 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             sources=["webcam"],
                             streaming=True,
                             type="numpy",
-                            webcam_options=gr.WebcamOptions(mirror=True),
+                            webcam_options=gr.WebcamOptions(
+                                mirror=True,
+                                constraints={
+                                    "video": {
+                                        "width": {"ideal": 320},
+                                        "height": {"ideal": 240},
+                                    }
+                                },
+                            ),
                             label="Browser Webcam Input",
                             height=380,
                         )
@@ -433,12 +461,6 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             )
 
                     with gr.Column(scale=1):
-                        webcam_output = gr.Image(
-                            type="numpy",
-                            label="Live Skeleton & Prediction View",
-                            height=380,
-                            interactive=False,
-                        )
                         webcam_status = gr.HTML(
                             '<div class="asl-status-card">'
                             '<span class="asl-status-badge asl-badge-warn">Waiting for Webcam</span>'
@@ -607,19 +629,11 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             window_size: int,
             flip: bool,
             builder: SentenceBuilder | None,
-        ) -> tuple[
-            np.ndarray | None,
-            str,
-            dict[str, float],
-            str,
-            str,
-            str,
-            str,
-            str,
-            str,
-            SentenceBuilder,
-        ]:
+            ui_state: dict[str, Any] | None,
+            request: gr.Request,
+        ) -> tuple[Any, Any]:
             state = _ensure_builder(builder)
+            cache = _ensure_ui_state(ui_state)
             state.configure(
                 dwell_time=float(dwell_time),
                 confidence_threshold=float(conf_threshold),
@@ -627,51 +641,114 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             )
 
             if frame is None:
-                waiting_html = (
-                    '<div class="asl-status-card">'
-                    '<span class="asl-status-badge asl-badge-warn">Waiting for Webcam</span>'
-                    '<div class="asl-pred-meta">Start the browser webcam stream to begin recognition.</div>'
-                    "</div>"
-                )
-                return (
+                cache["seq"] = int(cache.get("seq", 0)) + 1
+                cache["snapshot"] = (
+                    cache["seq"],
+                    False,
+                    False,
                     None,
-                    waiting_html,
-                    {},
-                    state.text,
-                    "Waiting for webcam stream...",
-                    state.text,
-                    state.text,
-                    _format_char_count(state.text),
-                    "Waiting for webcam",
-                    state,
+                    None,
+                    SentenceUpdateResult(
+                        text=state.text,
+                        raw_label=None,
+                        smoothed_label=None,
+                        dwell_progress=0.0,
+                        committed_label=None,
+                        committed_action=None,
+                        status_message="Waiting for webcam stream...",
+                    ),
                 )
+                if cache.get("last_empty_probs"):
+                    return gr.skip(), gr.skip()
+                cache["last_empty_probs"] = True
+                return {}, gr.skip()
 
-            result = predictor.predict_webcam_frame(frame, flip_horizontal=bool(flip))
+            session_id = getattr(request, "session_hash", None) if request else None
+            result = predictor.predict_webcam_frame(
+                frame,
+                flip_horizontal=bool(flip),
+                session_id=session_id,
+                draw_skeleton=False,
+            )
             update = state.process_prediction(
                 label=result.predicted_label if result.hand_detected else None,
                 confidence=result.confidence,
             )
-            status_html = _render_webcam_status_html(
-                result, update, predictor.supports_proba
+            cache["seq"] = int(cache.get("seq", 0)) + 1
+            cache["snapshot"] = (
+                cache["seq"],
+                result.is_valid_input,
+                result.hand_detected,
+                result.predicted_label,
+                result.confidence,
+                update,
             )
-            probs = (
-                result.top_probabilities
-                if (result.hand_detected and predictor.supports_proba)
-                else {}
+
+            if result.hand_detected and predictor.supports_proba:
+                probs_out: Any = result.top_probabilities
+                cache["last_empty_probs"] = False
+            elif cache.get("last_empty_probs"):
+                probs_out = gr.skip()
+            else:
+                probs_out = {}
+                cache["last_empty_probs"] = True
+
+            sentence_out: Any = (
+                update.text if update.committed_action is not None else gr.skip()
             )
-            action_note = update.committed_action or update.status_message
-            return (
-                result.annotated_image,
-                status_html,
-                probs,
-                update.text,
-                update.status_message,
-                update.text,
-                update.text,
-                _format_char_count(update.text),
-                action_note,
-                state,
-            )
+            return probs_out, sentence_out
+
+        def on_ui_timer_tick(
+            builder: SentenceBuilder | None,
+            ui_state: dict[str, Any] | None,
+        ) -> tuple[Any, Any, Any, Any, Any, Any]:
+            cache = _ensure_ui_state(ui_state)
+            snap = cache.get("snapshot")
+            if snap is None or snap[0] == cache.get("rendered_seq"):
+                return (
+                    gr.skip(),
+                    gr.skip(),
+                    gr.skip(),
+                    gr.skip(),
+                    gr.skip(),
+                    gr.skip(),
+                )
+
+            seq, is_valid, hand_detected, pred_label, conf, update = snap
+            cache["rendered_seq"] = seq
+            state = _ensure_builder(builder)
+            current_text = state.text
+
+            new_fields = {
+                "status": _render_webcam_status_html(
+                    is_valid,
+                    hand_detected,
+                    pred_label,
+                    conf,
+                    update,
+                    predictor.supports_proba,
+                ),
+                "dwell": update.status_message,
+                "img_sent": current_text,
+                "sb_sent": current_text,
+                "char_cnt": _format_char_count(current_text),
+                "action": update.committed_action or update.status_message,
+            }
+            prev = cache.setdefault("rendered_fields", {})
+            outputs: list[Any] = []
+            for key in ("status", "dwell", "img_sent", "sb_sent", "char_cnt", "action"):
+                val = new_fields[key]
+                if prev.get(key) == val:
+                    outputs.append(gr.skip())
+                else:
+                    prev[key] = val
+                    outputs.append(val)
+            return tuple(outputs)  # type: ignore[return-value]
+
+        def on_session_unload(request: gr.Request) -> None:
+            session_id = getattr(request, "session_hash", None) if request else None
+            if session_id:
+                predictor.release_session(session_id)
 
         # Wire Image Recognition events
         recognize_btn.click(
@@ -731,7 +808,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             outputs=[webcam_dwell_note, sb_action_log, session_builder],
         )
 
-        # Wire browser webcam streaming
+        # Wire browser webcam streaming (lightweight outputs + queue anti-buildup)
         webcam_input.stream(
             fn=on_webcam_frame,
             inputs=[
@@ -741,23 +818,36 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                 window_slider,
                 webcam_flip,
                 session_builder,
+                session_ui_state,
             ],
             outputs=[
-                webcam_output,
-                webcam_status,
                 webcam_probs,
                 webcam_sentence,
+            ],
+            stream_every=0.05,
+            time_limit=300,
+            trigger_mode="once",
+            concurrency_limit=None,
+            show_progress="hidden",
+        )
+
+        # Throttled UI sync for status HTML, stabilizer note, and cross-tab textboxes
+        ui_timer.tick(
+            fn=on_ui_timer_tick,
+            inputs=[session_builder, session_ui_state],
+            outputs=[
+                webcam_status,
                 webcam_dwell_note,
                 img_sentence_preview,
                 sb_sentence_display,
                 sb_char_count,
                 sb_action_log,
-                session_builder,
             ],
-            stream_every=0.1,
-            time_limit=300,
             show_progress="hidden",
         )
+
+        # Release per-session MediaPipe tracking detector when browser tab disconnects
+        demo.unload(on_session_unload)
 
     return demo
 
