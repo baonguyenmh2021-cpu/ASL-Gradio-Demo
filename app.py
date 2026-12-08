@@ -34,95 +34,333 @@ LOGO_PATH = ASSETS_DIR / "logo.png"
 EXAMPLES_DIR = ASSETS_DIR / "examples"
 
 CUSTOM_CSS = """
+:root {
+    --asl-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --asl-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Surfaces & Text (Light Mode — WCAG AA verified) */
+    --asl-bg-page: #f1f5f9;
+    --asl-bg-card: #ffffff;
+    --asl-bg-surface: #f8fafc;
+    --asl-bg-subtle: #e2e8f0;
+    --asl-border: #cbd5e1;
+    --asl-border-strong: #94a3b8;
+    --asl-text-primary: #0f172a;
+    --asl-text-secondary: #334155;
+    --asl-text-muted: #475569;
+
+    /* Brand & Header */
+    --asl-accent-cyan: #0369a1;
+    --asl-accent-indigo: #4338ca;
+    --asl-accent-solid: #0369a1;
+    --asl-accent-solid-hover: #075985;
+    --asl-on-accent: #ffffff;
+    --asl-header-bg: linear-gradient(135deg, #f0f9ff 0%, #eef2ff 100%);
+    --asl-header-border: #bae6fd;
+    --asl-progress-track: #e2e8f0;
+    --asl-progress-fill: linear-gradient(90deg, #0284c7, #4f46e5);
+
+    /* Camera Stage (always dark optical frame for crisp video/skeleton contrast) */
+    --asl-stage-bg: #0f172a;
+    --asl-stage-border: #1e293b;
+    --asl-stage-text: #f1f5f9;
+    --asl-stage-muted: #cbd5e1;
+    --asl-btn-neutral-bg: #e2e8f0;
+    --asl-btn-neutral-fg: #0f172a;
+
+    /* Semantic Status Colors */
+    --asl-ok-bg: #dcfce7;
+    --asl-ok-fg: #166534;
+    --asl-ok-border: #86efac;
+    --asl-info-bg: #e0f2fe;
+    --asl-info-fg: #075985;
+    --asl-info-border: #7dd3fc;
+    --asl-warn-bg: #fef3c7;
+    --asl-warn-fg: #92400e;
+    --asl-warn-border: #fcd34d;
+    --asl-err-bg: #fee2e2;
+    --asl-err-fg: #991b1b;
+    --asl-err-border: #fca5a5;
+    --asl-idle-bg: #f1f5f9;
+    --asl-idle-fg: #334155;
+    --asl-idle-border: #cbd5e1;
+
+    /* Scale: Radii, Shadows, Spacing, Type */
+    --asl-radius-sm: 8px;
+    --asl-radius-md: 12px;
+    --asl-radius-lg: 16px;
+    --asl-shadow-sm: 0 1px 3px 0 rgba(15, 23, 42, 0.08);
+    --asl-shadow-md: 0 6px 18px -4px rgba(15, 23, 42, 0.10);
+    --asl-space-1: 4px;
+    --asl-space-2: 8px;
+    --asl-space-3: 12px;
+    --asl-space-4: 16px;
+    --asl-space-5: 22px;
+    --asl-text-xs: 0.8rem;
+    --asl-text-sm: 0.875rem;
+    --asl-text-base: 0.96rem;
+    --asl-text-lg: 1.15rem;
+    --asl-text-xl: 1.65rem;
+    --asl-text-sign: 2.75rem;
+}
+
+:root.dark,
+:root .dark,
+body.dark {
+    --asl-bg-page: #0b1120;
+    --asl-bg-card: #0f172a;
+    --asl-bg-surface: #1e293b;
+    --asl-bg-subtle: #334155;
+    --asl-border: #334155;
+    --asl-border-strong: #475569;
+    --asl-text-primary: #f8fafc;
+    --asl-text-secondary: #cbd5e1;
+    --asl-text-muted: #94a3b8;
+
+    --asl-accent-cyan: #38bdf8;
+    --asl-accent-indigo: #818cf8;
+    --asl-accent-solid: #0284c7;
+    --asl-accent-solid-hover: #0369a1;
+    --asl-on-accent: #ffffff;
+    --asl-header-bg: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+    --asl-header-border: rgba(56, 189, 248, 0.28);
+    --asl-progress-track: #1e293b;
+    --asl-progress-fill: linear-gradient(90deg, #38bdf8, #818cf8);
+
+    --asl-stage-bg: #020617;
+    --asl-stage-border: #1e293b;
+    --asl-stage-text: #f8fafc;
+    --asl-stage-muted: #cbd5e1;
+    --asl-btn-neutral-bg: #334155;
+    --asl-btn-neutral-fg: #f1f5f9;
+
+    --asl-ok-bg: rgba(16, 185, 129, 0.18);
+    --asl-ok-fg: #6ee7b7;
+    --asl-ok-border: rgba(52, 211, 153, 0.42);
+    --asl-info-bg: rgba(56, 189, 248, 0.18);
+    --asl-info-fg: #7dd3fc;
+    --asl-info-border: rgba(56, 189, 248, 0.42);
+    --asl-warn-bg: rgba(245, 158, 11, 0.18);
+    --asl-warn-fg: #fcd34d;
+    --asl-warn-border: rgba(251, 191, 36, 0.42);
+    --asl-err-bg: rgba(239, 68, 68, 0.18);
+    --asl-err-fg: #fca5a5;
+    --asl-err-border: rgba(248, 113, 113, 0.42);
+    --asl-idle-bg: rgba(148, 163, 184, 0.16);
+    --asl-idle-fg: #cbd5e1;
+    --asl-idle-border: rgba(148, 163, 184, 0.35);
+
+    --asl-shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.35);
+    --asl-shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+}
+
+.gradio-container {
+    font-family: var(--asl-font-sans) !important;
+}
+
 .asl-header {
     display: flex;
     align-items: center;
-    gap: 18px;
-    padding: 18px 22px;
-    border-radius: 14px;
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-    color: #f8fafc;
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    margin-bottom: 14px;
+    justify-content: space-between;
+    gap: var(--asl-space-4);
+    padding: var(--asl-space-4) var(--asl-space-5);
+    border-radius: var(--asl-radius-lg);
+    background: var(--asl-header-bg);
+    color: var(--asl-text-primary);
+    border: 1px solid var(--asl-header-border);
+    box-shadow: var(--asl-shadow-sm);
+    margin-bottom: var(--asl-space-4);
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+.asl-header-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--asl-space-4);
+    min-width: 0;
 }
 .asl-header img {
-    width: 68px;
-    height: 68px;
-    border-radius: 12px;
+    width: 60px;
+    height: 60px;
+    border-radius: var(--asl-radius-md);
     flex-shrink: 0;
+    box-shadow: var(--asl-shadow-sm);
 }
 .asl-header h1 {
-    margin: 0 0 4px 0;
-    font-size: 1.75rem;
+    margin: 0 0 var(--asl-space-1) 0;
+    font-size: var(--asl-text-xl);
     font-weight: 700;
-    color: #f8fafc;
+    line-height: 1.2;
+    color: var(--asl-text-primary);
 }
 .asl-header p {
     margin: 0;
-    font-size: 0.96rem;
-    color: #cbd5e1;
+    font-size: var(--asl-text-base);
+    color: var(--asl-text-secondary);
+}
+.asl-header strong {
+    color: var(--asl-text-primary);
+    font-weight: 600;
 }
 .asl-status-card {
-    padding: 14px 16px;
-    border-radius: 12px;
-    border: 1px solid #334155;
-    background: #0f172a;
-    color: #f1f5f9;
+    padding: var(--asl-space-4);
+    border-radius: var(--asl-radius-md);
+    border: 1px solid var(--asl-border);
+    background: var(--asl-bg-card);
+    color: var(--asl-text-primary);
+    box-shadow: var(--asl-shadow-sm);
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 .asl-status-badge {
-    display: inline-block;
-    padding: 3px 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: var(--asl-text-xs);
     font-weight: 600;
-    margin-bottom: 8px;
+    margin-bottom: var(--asl-space-2);
 }
 .asl-badge-ok {
-    background: rgba(16, 185, 129, 0.18);
-    color: #34d399;
-    border: 1px solid rgba(52, 211, 153, 0.4);
+    background: var(--asl-ok-bg);
+    color: var(--asl-ok-fg);
+    border: 1px solid var(--asl-ok-border);
+}
+.asl-badge-info {
+    background: var(--asl-info-bg);
+    color: var(--asl-info-fg);
+    border: 1px solid var(--asl-info-border);
 }
 .asl-badge-warn {
-    background: rgba(245, 158, 11, 0.18);
-    color: #fbbf24;
-    border: 1px solid rgba(251, 191, 36, 0.4);
+    background: var(--asl-warn-bg);
+    color: var(--asl-warn-fg);
+    border: 1px solid var(--asl-warn-border);
 }
 .asl-badge-err {
-    background: rgba(239, 68, 68, 0.18);
-    color: #f87171;
-    border: 1px solid rgba(248, 113, 113, 0.4);
+    background: var(--asl-err-bg);
+    color: var(--asl-err-fg);
+    border: 1px solid var(--asl-err-border);
+}
+.asl-badge-idle {
+    background: var(--asl-idle-bg);
+    color: var(--asl-idle-fg);
+    border: 1px solid var(--asl-idle-border);
 }
 .asl-pred-row {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--asl-space-3);
     flex-wrap: wrap;
 }
 .asl-pred-sign {
-    font-size: 2.2rem;
+    font-size: var(--asl-text-sign);
     font-weight: 800;
+    line-height: 1.05;
     letter-spacing: 0.02em;
-    color: #38bdf8;
+    color: var(--asl-accent-cyan);
 }
 .asl-pred-meta {
-    font-size: 0.95rem;
-    color: #cbd5e1;
+    font-size: var(--asl-text-sm);
+    color: var(--asl-text-secondary);
+}
+.asl-pred-meta strong {
+    color: var(--asl-text-primary);
 }
 .asl-progress-track {
     width: 100%;
     height: 8px;
     border-radius: 999px;
-    background: #1e293b;
+    background: var(--asl-progress-track);
     overflow: hidden;
-    margin-top: 10px;
+    margin-top: var(--asl-space-3);
 }
 .asl-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #38bdf8, #6366f1);
+    background: var(--asl-progress-fill);
     transition: width 0.08s linear;
 }
+@media (prefers-reduced-motion: reduce) {
+    .asl-header,
+    .asl-status-card,
+    .asl-progress-fill {
+        transition: none !important;
+    }
+}
 """
+
+
+def build_asl_theme() -> gr.themes.Soft:
+    """Create the Gradio 6 Soft theme synchronized with our Light and Dark tokens."""
+    return gr.themes.Soft(
+        primary_hue=gr.themes.colors.sky,
+        secondary_hue=gr.themes.colors.indigo,
+        neutral_hue=gr.themes.colors.slate,
+        font=[
+            "Inter",
+            "ui-sans-serif",
+            "system-ui",
+            "-apple-system",
+            "sans-serif",
+        ],
+        font_mono=["ui-monospace", "SFMono-Regular", "Consolas", "monospace"],
+    ).set(
+        body_background_fill="#f1f5f9",
+        body_background_fill_dark="#0b1120",
+        body_text_color="#0f172a",
+        body_text_color_dark="#f8fafc",
+        body_text_color_subdued="#475569",
+        body_text_color_subdued_dark="#94a3b8",
+        background_fill_primary="#ffffff",
+        background_fill_primary_dark="#0f172a",
+        background_fill_secondary="#f8fafc",
+        background_fill_secondary_dark="#1e293b",
+        border_color_primary="#cbd5e1",
+        border_color_primary_dark="#334155",
+        border_color_accent="#0369a1",
+        border_color_accent_dark="#38bdf8",
+        color_accent="#0369a1",
+        color_accent_soft="#e0f2fe",
+        color_accent_soft_dark="rgba(56, 189, 248, 0.16)",
+        block_background_fill="#ffffff",
+        block_background_fill_dark="#0f172a",
+        block_border_color="#cbd5e1",
+        block_border_color_dark="#334155",
+        block_border_width="1px",
+        block_border_width_dark="1px",
+        block_radius="12px",
+        block_label_background_fill="#e0f2fe",
+        block_label_background_fill_dark="#1e293b",
+        block_label_text_color="#075985",
+        block_label_text_color_dark="#7dd3fc",
+        block_title_background_fill="#e0f2fe",
+        block_title_background_fill_dark="#1e293b",
+        block_title_text_color="#075985",
+        block_title_text_color_dark="#7dd3fc",
+        input_background_fill="#f8fafc",
+        input_background_fill_dark="#1e293b",
+        input_border_color="#cbd5e1",
+        input_border_color_dark="#334155",
+        input_border_width="1px",
+        input_border_width_dark="1px",
+        slider_color="#0369a1",
+        slider_color_dark="#38bdf8",
+        button_primary_background_fill="#0369a1",
+        button_primary_background_fill_dark="#0284c7",
+        button_primary_background_fill_hover="#075985",
+        button_primary_background_fill_hover_dark="#0369a1",
+        button_primary_text_color="#ffffff",
+        button_primary_text_color_dark="#ffffff",
+        button_secondary_background_fill="#ffffff",
+        button_secondary_background_fill_dark="#1e293b",
+        button_secondary_background_fill_hover="#f1f5f9",
+        button_secondary_background_fill_hover_dark="#334155",
+        button_secondary_border_color="#cbd5e1",
+        button_secondary_border_color_dark="#475569",
+        button_secondary_text_color="#0f172a",
+        button_secondary_text_color_dark="#f8fafc",
+        shadow_drop="0 1px 3px 0 rgb(15 23 42 / 0.08)",
+        shadow_drop_lg="0 6px 18px -4px rgb(15 23 42 / 0.10)",
+    )
 
 
 WEBCAM_JS_HTML_TEMPLATE = """
@@ -141,7 +379,7 @@ WEBCAM_JS_HTML_TEMPLATE = """
     <video id="asl-cam-video" class="asl-cam-video asl-mirrored" autoplay playsinline muted></video>
     <canvas id="asl-cam-canvas" class="asl-cam-canvas asl-mirrored"></canvas>
     <div class="asl-cam-placeholder" id="asl-cam-placeholder">
-      Click <strong>Start Webcam</strong> to run MediaPipe Hands (21 landmarks) in your browser with live Canvas skeleton overlay.
+      <p>Click <strong>Start Webcam</strong> to run MediaPipe Hands (21 landmarks) in your browser with live Canvas skeleton overlay.</p>
     </div>
   </div>
 </div>
@@ -149,79 +387,95 @@ WEBCAM_JS_HTML_TEMPLATE = """
 
 WEBCAM_JS_CSS_TEMPLATE = """
 .asl-cam-box {
-    border-radius: 12px;
-    border: 1px solid #334155;
-    background: #0f172a;
-    padding: 12px;
-    color: #f1f5f9;
+    border-radius: var(--asl-radius-md);
+    border: 1px solid var(--asl-border);
+    background: var(--asl-bg-card);
+    padding: var(--asl-space-3);
+    color: var(--asl-text-primary);
+    box-shadow: var(--asl-shadow-sm);
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 .asl-cam-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 10px;
+    gap: var(--asl-space-2);
+    margin-bottom: var(--asl-space-3);
 }
 .asl-cam-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--asl-space-2);
 }
 .asl-cam-btn {
-    padding: 7px 14px;
-    border-radius: 8px;
+    padding: 8px 14px;
+    min-height: 40px;
+    border-radius: var(--asl-radius-sm);
     border: 1px solid transparent;
-    font-size: 0.88rem;
+    font-size: var(--asl-text-sm);
     font-weight: 600;
     cursor: pointer;
+    transition: background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+.asl-cam-btn:focus-visible {
+    outline: 2px solid var(--asl-accent-cyan);
+    outline-offset: 2px;
 }
 .asl-cam-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
 .asl-cam-btn-start {
-    background: #0284c7;
-    color: #ffffff;
+    background: var(--asl-accent-solid);
+    color: var(--asl-on-accent);
+}
+.asl-cam-btn-start:not(:disabled):hover {
+    background: var(--asl-accent-solid-hover);
 }
 .asl-cam-btn-stop {
-    background: #334155;
-    color: #f1f5f9;
+    background: var(--asl-btn-neutral-bg);
+    color: var(--asl-btn-neutral-fg);
+    border-color: var(--asl-border);
 }
 .asl-cam-telemetry {
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: 0.84rem;
+    gap: var(--asl-space-2);
+    font-size: var(--asl-text-xs);
+    flex-wrap: wrap;
 }
 .asl-cam-pill {
-    padding: 3px 10px;
+    padding: 4px 10px;
     border-radius: 999px;
     font-weight: 600;
 }
 .asl-pill-idle {
-    background: rgba(148, 163, 184, 0.18);
-    color: #cbd5e1;
+    background: var(--asl-idle-bg);
+    color: var(--asl-idle-fg);
+    border: 1px solid var(--asl-idle-border);
 }
 .asl-pill-live {
-    background: rgba(16, 185, 129, 0.2);
-    color: #34d399;
+    background: var(--asl-ok-bg);
+    color: var(--asl-ok-fg);
+    border: 1px solid var(--asl-ok-border);
 }
 .asl-pill-err {
-    background: rgba(239, 68, 68, 0.2);
-    color: #f87171;
+    background: var(--asl-err-bg);
+    color: var(--asl-err-fg);
+    border: 1px solid var(--asl-err-border);
 }
 .asl-cam-metrics {
-    color: #94a3b8;
+    color: var(--asl-text-secondary);
     font-variant-numeric: tabular-nums;
 }
 .asl-cam-stage {
     position: relative;
     width: 100%;
     height: 340px;
-    background: #020617;
-    border-radius: 10px;
+    background: var(--asl-stage-bg);
+    border-radius: var(--asl-radius-sm);
     overflow: hidden;
-    border: 1px solid #1e293b;
+    border: 1px solid var(--asl-stage-border);
 }
 .asl-cam-video,
 .asl-cam-canvas {
@@ -244,9 +498,25 @@ WEBCAM_JS_CSS_TEMPLATE = """
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: 20px;
-    color: #94a3b8;
-    font-size: 0.92rem;
+    padding: var(--asl-space-5);
+    color: var(--asl-stage-muted);
+    font-size: var(--asl-text-sm);
+    line-height: 1.5;
+}
+.asl-cam-placeholder p {
+    margin: 0;
+    max-width: 340px;
+    color: var(--asl-stage-muted);
+}
+.asl-cam-placeholder strong {
+    color: var(--asl-stage-text);
+    font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+    .asl-cam-box,
+    .asl-cam-btn {
+        transition: none !important;
+    }
 }
 """
 
@@ -488,12 +758,14 @@ def _build_header_html() -> str:
         logo_tag = f'<img src="data:image/png;base64,{encoded}" alt="ASL Logo" />'
     return (
         '<div class="asl-header">'
+        '<div class="asl-header-brand">'
         f"{logo_tag}"
         "<div>"
         "<h1>ASL Recognition System</h1>"
         "<p>American Sign Language Alphabet Recognition &amp; Sentence Builder "
         "powered by <strong>MediaPipe Hands (21 Landmarks)</strong> &rarr; "
         "<strong>60D Bone Vectors</strong> &rarr; <strong>SVM-RBF</strong></p>"
+        "</div>"
         "</div>"
         "</div>"
     )
@@ -1158,7 +1430,7 @@ def main() -> None:
     """Launch the Gradio web application."""
     app = create_demo()
     app.launch(
-        theme=gr.themes.Soft(primary_hue="sky", secondary_hue="indigo"),
+        theme=build_asl_theme(),
         css=CUSTOM_CSS,
     )
 
