@@ -381,6 +381,21 @@ body.dark {
     color: var(--asl-text-secondary);
     line-height: 1.35;
 }
+.gradio-container .gr-accordion {
+    overflow-x: hidden !important;
+}
+.gradio-container .gr-accordion > button.label-wrap {
+    box-sizing: border-box !important;
+    max-width: 100% !important;
+    padding-right: 4px;
+    overflow: hidden;
+}
+.gradio-container .gr-accordion > button.label-wrap .icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center;
+}
 @media (max-width: 768px) {
     .asl-header {
         flex-wrap: wrap;
@@ -1442,7 +1457,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             if image is None:
                 empty_html = (
                     '<div class="asl-status-card">'
-                    '<span class="asl-status-badge asl-badge-warn">No Image</span>'
+                    f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} No Image</span>'
                     '<div class="asl-pred-meta">Upload or select an image to recognize a sign.</div>'
                     "</div>"
                 )
@@ -1457,7 +1472,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
         def on_clear_image() -> tuple[None, None, str, dict[str, float], None]:
             ready_html = (
                 '<div class="asl-status-card">'
-                '<span class="asl-status-badge asl-badge-warn">Ready</span>'
+                f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Ready</span>'
                 '<div class="asl-pred-meta">Upload an ASL hand image or select an example below.</div>'
                 "</div>"
             )
