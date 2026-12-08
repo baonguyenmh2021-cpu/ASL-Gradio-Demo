@@ -125,6 +125,338 @@ CUSTOM_CSS = """
 """
 
 
+WEBCAM_JS_HTML_TEMPLATE = """
+<div class="asl-cam-box">
+  <div class="asl-cam-toolbar">
+    <div class="asl-cam-actions">
+      <button type="button" class="asl-cam-btn asl-cam-btn-start" id="asl-start-btn">Start Webcam</button>
+      <button type="button" class="asl-cam-btn asl-cam-btn-stop" id="asl-stop-btn" disabled>Stop Webcam</button>
+    </div>
+    <div class="asl-cam-telemetry">
+      <span class="asl-cam-pill asl-pill-idle" id="asl-cam-pill">Camera Off</span>
+      <span class="asl-cam-metrics" id="asl-cam-metrics">0 FPS &bull; Landmarks: --</span>
+    </div>
+  </div>
+  <div class="asl-cam-stage">
+    <video id="asl-cam-video" class="asl-cam-video asl-mirrored" autoplay playsinline muted></video>
+    <canvas id="asl-cam-canvas" class="asl-cam-canvas asl-mirrored"></canvas>
+    <div class="asl-cam-placeholder" id="asl-cam-placeholder">
+      Click <strong>Start Webcam</strong> to run MediaPipe Hands (21 landmarks) in your browser with live Canvas skeleton overlay.
+    </div>
+  </div>
+</div>
+"""
+
+WEBCAM_JS_CSS_TEMPLATE = """
+.asl-cam-box {
+    border-radius: 12px;
+    border: 1px solid #334155;
+    background: #0f172a;
+    padding: 12px;
+    color: #f1f5f9;
+}
+.asl-cam-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.asl-cam-actions {
+    display: flex;
+    gap: 8px;
+}
+.asl-cam-btn {
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.asl-cam-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.asl-cam-btn-start {
+    background: #0284c7;
+    color: #ffffff;
+}
+.asl-cam-btn-stop {
+    background: #334155;
+    color: #f1f5f9;
+}
+.asl-cam-telemetry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.84rem;
+}
+.asl-cam-pill {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+}
+.asl-pill-idle {
+    background: rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+}
+.asl-pill-live {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+}
+.asl-pill-err {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+}
+.asl-cam-metrics {
+    color: #94a3b8;
+    font-variant-numeric: tabular-nums;
+}
+.asl-cam-stage {
+    position: relative;
+    width: 100%;
+    height: 340px;
+    background: #020617;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #1e293b;
+}
+.asl-cam-video,
+.asl-cam-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.asl-cam-canvas {
+    pointer-events: none;
+}
+.asl-mirrored {
+    transform: scaleX(-1);
+}
+.asl-cam-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    color: #94a3b8;
+    font-size: 0.92rem;
+}
+"""
+
+WEBCAM_JS_ON_LOAD = """
+const BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  [0, 17], [17, 18], [18, 19], [19, 20]
+];
+const TASKS_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
+const TASKS_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+const startBtn = element.querySelector("#asl-start-btn");
+const stopBtn = element.querySelector("#asl-stop-btn");
+const pill = element.querySelector("#asl-cam-pill");
+const metrics = element.querySelector("#asl-cam-metrics");
+const video = element.querySelector("#asl-cam-video");
+const canvas = element.querySelector("#asl-cam-canvas");
+const placeholder = element.querySelector("#asl-cam-placeholder");
+const ctx = canvas.getContext("2d");
+
+let handLandmarker = null;
+let activeDelegate = "GPU";
+let mediaStream = null;
+let rafId = null;
+let running = false;
+let lastVideoTime = -1;
+let lastEmitTime = 0;
+let sentEmptyAfterLoss = false;
+let fpsFrames = 0;
+let fpsWindowStart = performance.now();
+let currentFps = 0;
+
+function setPill(text, mode) {
+  pill.textContent = text;
+  pill.className = "asl-cam-pill " + mode;
+}
+
+function drawSkeleton(landmarks) {
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!landmarks || landmarks.length !== 21) return;
+
+  ctx.strokeStyle = "#6366f1";
+  ctx.lineWidth = Math.max(2, w / 220);
+  ctx.lineCap = "round";
+  for (let i = 0; i < BONES.length; i++) {
+    const p = landmarks[BONES[i][0]];
+    const c = landmarks[BONES[i][1]];
+    ctx.beginPath();
+    ctx.moveTo(p.x * w, p.y * h);
+    ctx.lineTo(c.x * w, c.y * h);
+    ctx.stroke();
+  }
+
+  const radius = Math.max(3, w / 140);
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    ctx.beginPath();
+    ctx.arc(lm.x * w, lm.y * h, radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke();
+  }
+}
+
+async function ensureLandmarker() {
+  if (handLandmarker) return handLandmarker;
+  setPill("Loading MediaPipe JS...", "asl-pill-idle");
+  const visionPkg = await import(TASKS_ESM);
+  const { FilesetResolver, HandLandmarker } = visionPkg;
+  const vision = await FilesetResolver.forVisionTasks(TASKS_WASM);
+  try {
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: HAND_MODEL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      numHands: 1,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+    activeDelegate = "GPU";
+    setPill("Live (GPU)", "asl-pill-live");
+  } catch (_gpuErr) {
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: HAND_MODEL, delegate: "CPU" },
+      runningMode: "VIDEO",
+      numHands: 1,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+    activeDelegate = "CPU";
+    setPill("Live (CPU)", "asl-pill-live");
+  }
+  return handLandmarker;
+}
+
+function loop() {
+  if (!running) return;
+  if (video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+
+    const nowMs = performance.now();
+    const res = handLandmarker.detectForVideo(video, nowMs);
+    const hasHand = Boolean(res && res.landmarks && res.landmarks.length > 0);
+    const pts = hasHand ? res.landmarks[0] : null;
+    drawSkeleton(pts);
+
+    fpsFrames += 1;
+    const elapsedFps = nowMs - fpsWindowStart;
+    if (elapsedFps >= 500) {
+      currentFps = Math.round((fpsFrames * 1000) / elapsedFps);
+      fpsFrames = 0;
+      fpsWindowStart = nowMs;
+    }
+    metrics.textContent = `${currentFps} FPS • Landmarks: ${hasHand ? "21/21" : "None"}`;
+
+    if (nowMs - lastEmitTime >= 33) {
+      if (hasHand) {
+        lastEmitTime = nowMs;
+        sentEmptyAfterLoss = false;
+        const flat = new Array(63);
+        for (let i = 0; i < 21; i++) {
+          const lm = pts[i];
+          flat[i * 3] = Math.round(lm.x * 100000) / 100000;
+          flat[i * 3 + 1] = Math.round(lm.y * 100000) / 100000;
+          flat[i * 3 + 2] = Math.round(lm.z * 100000) / 100000;
+        }
+        trigger('landmarks', { landmarks: flat });
+      } else if (!sentEmptyAfterLoss) {
+        lastEmitTime = nowMs;
+        sentEmptyAfterLoss = true;
+        trigger('landmarks', { landmarks: null });
+      }
+    }
+  }
+  rafId = window.requestAnimationFrame(loop);
+}
+
+async function startCamera() {
+  if (running) return;
+  startBtn.disabled = true;
+  try {
+    await ensureLandmarker();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("Browser webcam API (getUserMedia) unavailable.");
+    }
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+      audio: false
+    });
+    video.srcObject = mediaStream;
+    await video.play();
+    placeholder.style.display = "none";
+    running = true;
+    stopBtn.disabled = false;
+    lastVideoTime = -1;
+    lastEmitTime = 0;
+    sentEmptyAfterLoss = false;
+    fpsFrames = 0;
+    fpsWindowStart = performance.now();
+    if (!pill.textContent.startsWith("Live")) {
+      setPill(`Live (${activeDelegate})`, "asl-pill-live");
+    }
+    rafId = window.requestAnimationFrame(loop);
+  } catch (err) {
+    setPill("Webcam/MediaPipe Error", "asl-pill-err");
+    metrics.textContent = err && err.message ? err.message : String(err);
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+}
+
+function stopCamera() {
+  running = false;
+  if (rafId !== null) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (mediaStream) {
+    mediaStream.getTracks().forEach((t) => t.stop());
+    mediaStream = null;
+  }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  placeholder.style.display = "flex";
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  setPill("Camera Off", "asl-pill-idle");
+  metrics.textContent = "0 FPS • Landmarks: --";
+  trigger('landmarks', { landmarks: null });
+}
+
+startBtn.addEventListener("click", startCamera);
+stopBtn.addEventListener("click", stopCamera);
+window.addEventListener("beforeunload", stopCamera);
+"""
+
+
 def create_session_builder() -> SentenceBuilder:
     """Factory creating an isolated SentenceBuilder per browser session."""
     return SentenceBuilder()
@@ -409,26 +741,18 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             # -----------------------------------------------------------------
             with gr.Tab("Real-time Webcam"):
                 gr.Markdown(
-                    "Stream video directly from your **browser webcam**. "
-                    "Hold a sign steady until the **Dwell Time** bar fills to append it safely without duplicates."
+                    "MediaPipe **HandLandmarker** runs directly in your browser (drawing the 21-landmark skeleton on Canvas) "
+                    "and sends only 63 coordinates to the server SVM-RBF classifier. "
+                    "Hold a sign steady until the **Dwell Time** bar fills."
                 )
                 with gr.Row():
                     with gr.Column(scale=1):
-                        webcam_input = gr.Image(
-                            sources=["webcam"],
-                            streaming=True,
-                            type="numpy",
-                            webcam_options=gr.WebcamOptions(
-                                mirror=True,
-                                constraints={
-                                    "video": {
-                                        "width": {"ideal": 320},
-                                        "height": {"ideal": 240},
-                                    }
-                                },
-                            ),
-                            label="Browser Webcam Input",
-                            height=380,
+                        webcam_widget = gr.HTML(
+                            value="",
+                            html_template=WEBCAM_JS_HTML_TEMPLATE,
+                            css_template=WEBCAM_JS_CSS_TEMPLATE,
+                            js_on_load=WEBCAM_JS_ON_LOAD,
+                            elem_id="asl-browser-webcam",
                         )
                         with gr.Accordion("Streaming & Stabilization Settings", open=True):
                             dwell_slider = gr.Slider(
@@ -457,7 +781,7 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             webcam_flip = gr.Checkbox(
                                 value=False,
                                 label="Extra Horizontal Flip",
-                                info="Gradio browser webcam already mirrors by default; enable only if your camera feed appears inverted.",
+                                info="Browser camera uses selfie orientation by default; enable only if your camera feed appears inverted.",
                             )
 
                     with gr.Column(scale=1):
@@ -622,15 +946,14 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             state.reset_tracking()
             return "Stabilizer reset — ready for next sign", "Reset stabilizer", state
 
-        def on_webcam_frame(
-            frame: np.ndarray | None,
+        def on_webcam_landmarks(
             dwell_time: float,
             conf_threshold: float,
             window_size: int,
             flip: bool,
             builder: SentenceBuilder | None,
             ui_state: dict[str, Any] | None,
-            request: gr.Request,
+            evt: gr.EventData,
         ) -> tuple[Any, Any]:
             state = _ensure_builder(builder)
             cache = _ensure_ui_state(ui_state)
@@ -640,35 +963,16 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                 window_size=int(window_size),
             )
 
-            if frame is None:
-                cache["seq"] = int(cache.get("seq", 0)) + 1
-                cache["snapshot"] = (
-                    cache["seq"],
-                    False,
-                    False,
-                    None,
-                    None,
-                    SentenceUpdateResult(
-                        text=state.text,
-                        raw_label=None,
-                        smoothed_label=None,
-                        dwell_progress=0.0,
-                        committed_label=None,
-                        committed_action=None,
-                        status_message="Waiting for webcam stream...",
-                    ),
-                )
-                if cache.get("last_empty_probs"):
-                    return gr.skip(), gr.skip()
-                cache["last_empty_probs"] = True
-                return {}, gr.skip()
+            raw_evt = getattr(evt, "_data", None)
+            landmarks = (
+                raw_evt.get("landmarks") if isinstance(raw_evt, dict) else raw_evt
+            )
 
-            session_id = getattr(request, "session_hash", None) if request else None
-            result = predictor.predict_webcam_frame(
-                frame,
-                flip_horizontal=bool(flip),
-                session_id=session_id,
-                draw_skeleton=False,
+            # Raw browser <video> is unmirrored; apply mirror_x=True by default to match
+            # cv2.flip(frame, 1) from webcam_model_bone.py unless Extra Horizontal Flip is toggled.
+            result = predictor.predict_landmarks(
+                landmarks=landmarks,
+                mirror_x=not bool(flip),
             )
             update = state.process_prediction(
                 label=result.predicted_label if result.hand_detected else None,
@@ -808,11 +1112,10 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             outputs=[webcam_dwell_note, sb_action_log, session_builder],
         )
 
-        # Wire browser webcam streaming (lightweight outputs + queue anti-buildup)
-        webcam_input.stream(
-            fn=on_webcam_frame,
+        # Wire browser MediaPipe JS landmarks event (direct queue=False HTTP endpoint)
+        webcam_widget.landmarks(
+            fn=on_webcam_landmarks,
             inputs=[
-                webcam_input,
                 dwell_slider,
                 conf_slider,
                 window_slider,
@@ -824,10 +1127,9 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                 webcam_probs,
                 webcam_sentence,
             ],
-            stream_every=0.05,
-            time_limit=300,
-            trigger_mode="once",
-            concurrency_limit=None,
+            api_name="on_webcam_landmarks",
+            queue=False,
+            trigger_mode="always_last",
             show_progress="hidden",
         )
 

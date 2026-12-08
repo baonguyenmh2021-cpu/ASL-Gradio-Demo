@@ -611,6 +611,78 @@ class ASLPredictor:
             max_size=resize_to,
         )
 
+    def predict_landmarks(
+        self,
+        landmarks: Sequence[float] | np.ndarray | None,
+        mirror_x: bool = False,
+        top_k: int = 5,
+    ) -> InferenceResult:
+        """Run 60D Bone Vector + SVM-RBF inference directly from 21 (x, y, z) landmarks.
+
+        Used when MediaPipe HandLandmarker runs client-side in the browser and sends
+        only 63 landmark coordinates instead of full video frames.
+        """
+        start = time.perf_counter()
+        if landmarks is None:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            # Never feed a zero-padded 60D vector to SVM when no hand is detected.
+            return InferenceResult(
+                hand_detected=False,
+                predicted_label=None,
+                raw_class=None,
+                confidence=None,
+                top_probabilities={},
+                annotated_image=None,
+                bone_vector=None,
+                status_message="No hand detected in frame.",
+                latency_ms=elapsed_ms,
+                is_valid_input=True,
+            )
+
+        try:
+            arr = np.asarray(landmarks, dtype=np.float64)
+            if arr.ndim == 1 and arr.size == EXPECTED_NUM_LANDMARKS * 3:
+                arr = arr.reshape(EXPECTED_NUM_LANDMARKS, 3)
+            elif arr.shape != (EXPECTED_NUM_LANDMARKS, 3):
+                raise ValueError(
+                    f"Expected 63 floats or shape (21, 3), got {arr.shape}."
+                )
+            if not np.all(np.isfinite(arr)):
+                raise ValueError("Landmarks contain NaN or infinite values.")
+        except (TypeError, ValueError) as exc:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            return InferenceResult(
+                hand_detected=False,
+                predicted_label=None,
+                status_message=f"Invalid landmark payload: {exc}",
+                latency_ms=elapsed_ms,
+                is_valid_input=False,
+            )
+
+        if mirror_x:
+            arr = arr.copy()
+            arr[:, 0] = 1.0 - arr[:, 0]
+
+        bone_vector = compute_bone_features(arr)
+        predicted_label, raw_pred, confidence, top_probs = self.predict_from_features(
+            bone_vector,
+            top_k=top_k,
+        )
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+
+        return InferenceResult(
+            hand_detected=True,
+            predicted_label=predicted_label,
+            raw_class=raw_pred,
+            confidence=confidence,
+            top_probabilities=top_probs,
+            annotated_image=None,
+            bone_vector=bone_vector,
+            status_message="Hand detected",
+            latency_ms=elapsed_ms,
+            is_valid_input=True,
+        )
+
     def get_model_summary(self) -> dict[str, Any]:
         """Return model metadata for inspection and UI documentation."""
         steps = []

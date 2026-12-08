@@ -36,7 +36,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from app import create_demo
-from inference import ASLPredictor, DEFAULT_MODEL_PATH
+from inference import ASLPredictor, DEFAULT_MODEL_PATH, extract_landmarks_array
 
 
 def _percentile(values: list[float], pct: float) -> float:
@@ -208,12 +208,32 @@ def check_accuracy_and_argmax(predictor: ASLPredictor) -> dict[str, Any]:
     }
 
 
-def _inspect_stream_dependency(base_url: str) -> dict[str, Any]:
+def _inspect_realtime_dependency(base_url: str) -> dict[str, Any]:
     resp = httpx.get(f"{base_url}/config", timeout=15.0)
     resp.raise_for_status()
     cfg = resp.json()
 
     comp_by_id = {c["id"]: c for c in cfg["components"]}
+
+    # Stage 2: look for `on_webcam_landmarks` (`queue=False` / `/gradio_api/run/on_webcam_landmarks`)
+    for dep in cfg["dependencies"]:
+        if dep.get("api_name") == "on_webcam_landmarks":
+            input_comps = [comp_by_id[cid] for cid in dep["inputs"]]
+            return {
+                "mode": "landmarks",
+                "fn_index": dep["id"],
+                "api_name": dep["api_name"],
+                "trigger_id": dep["targets"][0][0],
+                "trigger_mode": dep.get("trigger_mode"),
+                "queue": dep.get("queue"),
+                "stream_every": 1.0 / 30.0,
+                "concurrency_limit": dep.get("concurrency_limit"),
+                "input_count": len(dep["inputs"]),
+                "output_count": len(dep["outputs"]),
+                "input_components": input_comps,
+            }
+
+    # Stage 0 / 1 fallback: look for `.stream`
     stream_dep = None
     for dep in cfg["dependencies"]:
         for target in dep.get("targets", []):
@@ -224,13 +244,15 @@ def _inspect_stream_dependency(base_url: str) -> dict[str, Any]:
             break
 
     if stream_dep is None:
-        raise RuntimeError("No .stream dependency found in Gradio /config")
+        raise RuntimeError("No realtime webcam dependency found in Gradio /config")
 
     input_comps = [comp_by_id[cid] for cid in stream_dep["inputs"]]
     return {
+        "mode": "stream",
         "fn_index": stream_dep["id"],
         "trigger_id": stream_dep["targets"][0][0],
         "trigger_mode": stream_dep.get("trigger_mode"),
+        "queue": stream_dep.get("queue", True),
         "stream_every": float(stream_dep.get("stream_every", 0.5)),
         "concurrency_limit": stream_dep.get("concurrency_limit"),
         "input_count": len(stream_dep["inputs"]),
@@ -261,6 +283,159 @@ def _build_stream_data(
     return data
 
 
+def benchmark_direct_landmarks(
+    predictor: ASLPredictor,
+    sample_path: Path,
+    frames: int = 200,
+    warmup: int = 10,
+) -> MicroBenchResult:
+    """Measure direct Stage 2 `predict_landmarks` latency from 63 coordinates."""
+    img_res = predictor.predict_image(sample_path)
+    if not img_res.hand_detected:
+        raise RuntimeError(f"Could not detect hand in {sample_path}")
+    # Extract raw 63 floats via MediaPipe once, then benchmark pure landmark->SVM inference
+    rgb = cv2.cvtColor(cv2.imread(str(sample_path)), cv2.COLOR_BGR2RGB)
+    r_mp = predictor._static_hands.process(rgb)
+    flat63 = extract_landmarks_array(r_mp.multi_hand_landmarks[0]).ravel().tolist()
+
+    for _ in range(warmup):
+        predictor.predict_landmarks(flat63, mirror_x=False)
+
+    latencies: list[float] = []
+    last_label = None
+    last_conf = None
+    for _ in range(frames):
+        t0 = time.perf_counter()
+        res = predictor.predict_landmarks(flat63, mirror_x=False)
+        latencies.append((time.perf_counter() - t0) * 1000.0)
+        last_label = res.predicted_label
+        last_conf = res.confidence
+
+    mean_ms = statistics.mean(latencies)
+    return MicroBenchResult(
+        resolution="63-float-landmarks",
+        frames=frames,
+        mean_ms=mean_ms,
+        p50_ms=_percentile(latencies, 50),
+        p95_ms=_percentile(latencies, 95),
+        max_ms=max(latencies),
+        max_fps=1000.0 / mean_ms if mean_ms > 0 else 0.0,
+        detected_count=frames,
+        last_label=last_label,
+        last_confidence=last_conf,
+    )
+
+
+def run_gradio_landmarks_benchmark(
+    base_url: str,
+    info: dict[str, Any],
+    predictor: ASLPredictor,
+    sample_path: Path,
+    duration_s: float,
+    stress_s: float,
+) -> dict[str, Any]:
+    """Benchmark Stage 2 `/gradio_api/run/on_webcam_landmarks` (`queue=False`, 63 floats)."""
+    rgb = cv2.cvtColor(cv2.imread(str(sample_path)), cv2.COLOR_BGR2RGB)
+    r_mp = predictor._static_hands.process(rgb)
+    pts = extract_landmarks_array(r_mp.multi_hand_landmarks[0])
+    # Simulate raw unmirrored browser landmarks so mirror_x=True flips to selfie orientation
+    pts_raw = pts.copy()
+    pts_raw[:, 0] = 1.0 - pts_raw[:, 0]
+    flat63 = [round(float(v), 5) for v in pts_raw.ravel().tolist()]
+
+    payload_data = _build_stream_data(info["input_components"], "")
+    request_body = {
+        "data": payload_data,
+        "event_data": {"landmarks": flat63},
+        "fn_index": info["fn_index"],
+        "trigger_id": info["trigger_id"],
+    }
+    req_bytes = len(json.dumps(request_body).encode("utf-8"))
+    endpoint = f"{base_url}/gradio_api/run/{info['api_name']}"
+
+    def _run_session(session_duration_s: float, cadence_s: float) -> dict[str, Any]:
+        session_hash = uuid.uuid4().hex[:11]
+        body = {**request_body, "session_hash": session_hash}
+        records: list[dict[str, Any]] = []
+        errors = 0
+        t0 = time.perf_counter()
+        step = 0
+        with httpx.Client(timeout=15.0) as client:
+            # Warmup 1 call to initialize session state
+            client.post(endpoint, json=body).raise_for_status()
+            t0 = time.perf_counter()
+            while True:
+                now = time.perf_counter()
+                if now - t0 >= session_duration_s:
+                    break
+                target_t = t0 + step * cadence_s
+                if now < target_t:
+                    time.sleep(min(0.002, target_t - now))
+                    continue
+                step += 1
+                t_send = time.perf_counter()
+                try:
+                    resp = client.post(endpoint, json=body)
+                    resp.raise_for_status()
+                    t_recv = time.perf_counter()
+                    records.append(
+                        {
+                            "t_send": t_send,
+                            "t_recv": t_recv,
+                            "latency_ms": (t_recv - t_send) * 1000.0,
+                            "payload_bytes": len(resp.content),
+                        }
+                    )
+                except Exception:
+                    errors += 1
+
+        total_elapsed = time.perf_counter() - t0
+        lats = [r["latency_ms"] for r in records]
+        sizes = [r["payload_bytes"] for r in records]
+        window = min(20.0, max(1.0, session_duration_s / 3.0))
+        early = [r["latency_ms"] for r in records if (r["t_recv"] - t0) <= window]
+        late = [r["latency_ms"] for r in records if (r["t_recv"] - t0) >= max(0.0, total_elapsed - window)]
+        return {
+            "duration_s": round(total_elapsed, 2),
+            "cadence_s": round(cadence_s, 4),
+            "submitted": len(records) + errors,
+            "completed": len(records),
+            "errors": errors,
+            "fps": round(len(records) / total_elapsed, 2) if total_elapsed > 0 else 0.0,
+            "mean_ms": round(statistics.mean(lats), 2) if lats else 0.0,
+            "p50_ms": round(_percentile(lats, 50), 2) if lats else 0.0,
+            "p95_ms": round(_percentile(lats, 95), 2) if lats else 0.0,
+            "max_ms": round(max(lats), 2) if lats else 0.0,
+            "early_mean_ms": round(statistics.mean(early), 2) if early else 0.0,
+            "late_mean_ms": round(statistics.mean(late), 2) if late else 0.0,
+            "early_p95_ms": round(_percentile(early, 95), 2) if early else 0.0,
+            "late_p95_ms": round(_percentile(late, 95), 2) if late else 0.0,
+            "avg_response_bytes": round(statistics.mean(sizes), 1) if sizes else 0.0,
+        }
+
+    paced_run = _run_session(session_duration_s=duration_s, cadence_s=1.0 / 30.0)
+    stress_run = (
+        _run_session(session_duration_s=stress_s, cadence_s=1.0 / 30.0)
+        if stress_s > 0
+        else {}
+    )
+    return {
+        "stream_config": {
+            "mode": "client_mediapipe_landmarks",
+            "fn_index": info["fn_index"],
+            "api_name": info["api_name"],
+            "trigger_mode": info["trigger_mode"],
+            "queue": info["queue"],
+            "stream_every": round(1.0 / 30.0, 4),
+            "input_count": info["input_count"],
+            "output_count": info["output_count"],
+            "request_payload_bytes": req_bytes,
+        },
+        "paced_run": paced_run,
+        "stress_30hz_run": stress_run,
+    }
+
+
 def run_gradio_stream_benchmark(
     base_url: str,
     sample_path: Path,
@@ -277,7 +452,7 @@ def run_gradio_stream_benchmark(
     If output includes an image file path (webcam_output in baseline), also measures
     fetching that output image to reflect full browser render latency.
     """
-    info = _inspect_stream_dependency(base_url)
+    info = _inspect_realtime_dependency(base_url)
     frame_rgb = _make_webcam_frame(sample_path, frame_width, frame_height)
     data_url = _encode_data_url_jpeg(frame_rgb)
     payload_data = _build_stream_data(info["input_components"], data_url)
@@ -502,17 +677,6 @@ def main() -> None:
 
     sample_b = ROOT_DIR / "assets" / "examples" / "sample_B.jpg"
     predictor = ASLPredictor(model_path=DEFAULT_MODEL_PATH)
-    try:
-        micro = benchmark_direct_inference(
-            predictor,
-            sample_b,
-            resolutions=[(640, 480), (320, 240)],
-            frames=args.micro_frames,
-        )
-        accuracy = check_accuracy_and_argmax(predictor)
-    finally:
-        predictor.close()
-
     port = _pick_free_port()
     demo = create_demo()
     demo.launch(
@@ -523,16 +687,38 @@ def main() -> None:
     )
     base_url = f"http://127.0.0.1:{port}"
     try:
-        stream_report = run_gradio_stream_benchmark(
-            base_url=base_url,
-            sample_path=sample_b,
-            frame_width=args.frame_width,
-            frame_height=args.frame_height,
-            duration_s=args.duration,
-            stress_s=args.stress_seconds,
+        info = _inspect_realtime_dependency(base_url)
+        micro = benchmark_direct_inference(
+            predictor,
+            sample_b,
+            resolutions=[(640, 480), (320, 240)],
+            frames=args.micro_frames,
         )
+        if info["mode"] == "landmarks":
+            micro.append(benchmark_direct_landmarks(predictor, sample_b, frames=max(args.micro_frames, 100)))
+        accuracy = check_accuracy_and_argmax(predictor)
+
+        if info["mode"] == "landmarks":
+            stream_report = run_gradio_landmarks_benchmark(
+                base_url=base_url,
+                info=info,
+                predictor=predictor,
+                sample_path=sample_b,
+                duration_s=args.duration,
+                stress_s=args.stress_seconds,
+            )
+        else:
+            stream_report = run_gradio_stream_benchmark(
+                base_url=base_url,
+                sample_path=sample_b,
+                frame_width=args.frame_width,
+                frame_height=args.frame_height,
+                duration_s=args.duration,
+                stress_s=args.stress_seconds,
+            )
     finally:
         demo.close()
+        predictor.close()
 
     report = {
         "stage": args.stage,

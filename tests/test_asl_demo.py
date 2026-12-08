@@ -13,7 +13,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from app import create_demo, create_session_builder
+from app import WEBCAM_JS_HTML_TEMPLATE, WEBCAM_JS_ON_LOAD, create_demo, create_session_builder
 from inference import (
     BONES,
     DEFAULT_MODEL_PATH,
@@ -319,25 +319,64 @@ def test_argmax_equivalence_check_on_support_vectors(predictor: ASLPredictor) ->
     assert mismatches > 0
 
 
+def test_predict_landmarks_valid_none_invalid_and_mirror(predictor: ASLPredictor) -> None:
+    # 1. None landmarks -> no hand detected, never passes zero vector to SVM
+    res_none = predictor.predict_landmarks(None)
+    assert res_none.is_valid_input is True
+    assert res_none.hand_detected is False
+    assert res_none.predicted_label is None
+    assert res_none.bone_vector is None
+
+    # 2. Invalid shape / non-finite values handled safely
+    res_short = predictor.predict_landmarks([0.1, 0.2, 0.3])
+    assert res_short.is_valid_input is False
+    assert res_short.hand_detected is False
+
+    res_nan = predictor.predict_landmarks([float("nan")] * 63)
+    assert res_nan.is_valid_input is False
+    assert res_nan.hand_detected is False
+
+    # 3. Valid 63 floats + mirror_x equivalence
+    import cv2
+
+    sample_l = Path(__file__).resolve().parent.parent / "assets" / "examples" / "sample_L.jpg"
+    rgb = cv2.cvtColor(cv2.imread(str(sample_l)), cv2.COLOR_BGR2RGB)
+    r_mp = predictor._static_hands.process(rgb)
+    pts = extract_landmarks_array(r_mp.multi_hand_landmarks[0])
+
+    res_direct = predictor.predict_landmarks(pts.ravel().tolist(), mirror_x=False)
+    assert res_direct.hand_detected is True
+    assert res_direct.predicted_label == "L"
+    assert res_direct.confidence is not None and res_direct.confidence > 0.85
+
+    pts_raw = pts.copy()
+    pts_raw[:, 0] = 1.0 - pts_raw[:, 0]
+    res_mirrored = predictor.predict_landmarks(pts_raw.ravel().tolist(), mirror_x=True)
+    assert res_mirrored.hand_detected is True
+    assert res_mirrored.predicted_label == "L"
+    np.testing.assert_allclose(res_mirrored.bone_vector, res_direct.bone_vector, atol=1e-12)
+
+
 def test_gradio_blocks_app_constructs_cleanly(predictor: ASLPredictor) -> None:
     demo = create_demo(predictor=predictor)
     assert demo is not None
     assert demo.title == "ASL Recognition System"
+    assert "asl-cam-canvas" in WEBCAM_JS_HTML_TEMPLATE
+    assert "BONES" in WEBCAM_JS_ON_LOAD
+    assert "'landmarks'" in WEBCAM_JS_ON_LOAD
 
     cfg = demo.get_config_file()
-    stream_deps = [
+    lm_deps = [
         dep for dep in cfg["dependencies"]
-        if any(len(t) >= 2 and t[1] == "stream" for t in dep.get("targets", []))
+        if dep.get("api_name") == "on_webcam_landmarks"
     ]
     unload_deps = [
         dep for dep in cfg["dependencies"]
         if any(len(t) >= 2 and t[1] == "unload" for t in dep.get("targets", []))
     ]
-    assert len(stream_deps) == 1
-    stream_dep = stream_deps[0]
-    assert stream_dep["trigger_mode"] == "once"
-    assert stream_dep["stream_every"] == 0.05
-    assert stream_dep.get("concurrency_limit") is None
-    assert demo.fns[stream_dep["id"]].concurrency_limit is None
-    assert len(stream_dep["outputs"]) == 2
+    assert len(lm_deps) == 1
+    lm_dep = lm_deps[0]
+    assert lm_dep["trigger_mode"] == "always_last"
+    assert demo.fns[lm_dep["id"]].queue is False
+    assert len(lm_dep["outputs"]) == 2
     assert len(unload_deps) == 1
