@@ -329,6 +329,7 @@ body.dark {
 }
 .asl-btn-row {
     display: flex !important;
+    align-items: stretch !important;
     flex-wrap: nowrap !important;
     gap: var(--asl-space-2) !important;
 }
@@ -337,9 +338,28 @@ body.dark {
     min-width: 0 !important;
     flex: 1 1 0 !important;
 }
-.gradio-container button {
+.asl-btn-row > button {
+    height: auto !important;
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    line-height: 1.25;
+}
+.gradio-container button:not(.reset-button):not(.icon-button):not(.label-wrap):not([role="tab"]) {
     min-height: 42px;
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 150ms ease;
+}
+.gradio-container button.reset-button,
+.gradio-container .tab-like-container button {
+    min-height: 0 !important;
+    height: 100% !important;
+    padding: 0 8px !important;
+    line-height: 1 !important;
+}
+.gradio-container .head > label {
+    min-width: 0;
 }
 .gradio-container button:focus-visible {
     outline: 2px solid var(--asl-accent-cyan);
@@ -412,7 +432,7 @@ body.dark {
         flex: 1 1 calc(50% - 8px) !important;
         min-height: 44px;
     }
-    .gradio-container button {
+    .gradio-container button:not(.reset-button):not(.icon-button):not(.label-wrap):not([role="tab"]) {
         min-height: 44px;
     }
 }
@@ -507,19 +527,19 @@ WEBCAM_JS_HTML_TEMPLATE = """
 <div class="asl-cam-box">
   <div class="asl-cam-toolbar">
     <div class="asl-cam-actions">
-      <button type="button" class="asl-cam-btn asl-cam-btn-start" id="asl-start-btn">Start Webcam</button>
-      <button type="button" class="asl-cam-btn asl-cam-btn-stop" id="asl-stop-btn" disabled>Stop Webcam</button>
+      <button type="button" class="asl-cam-btn asl-cam-btn-start" id="asl-start-btn">Bật Webcam</button>
+      <button type="button" class="asl-cam-btn asl-cam-btn-stop" id="asl-stop-btn" disabled>Tắt Webcam</button>
     </div>
     <div class="asl-cam-telemetry">
-      <span class="asl-cam-pill asl-pill-idle" id="asl-cam-pill">Camera Off</span>
-      <span class="asl-cam-metrics" id="asl-cam-metrics">0 FPS &bull; Landmarks: --</span>
+      <span class="asl-cam-pill asl-pill-idle" id="asl-cam-pill">Chưa bật camera</span>
+      <span class="asl-cam-metrics" id="asl-cam-metrics">0 FPS &bull; Điểm mốc: --</span>
     </div>
   </div>
   <div class="asl-cam-stage">
     <video id="asl-cam-video" class="asl-cam-video asl-mirrored" autoplay playsinline muted></video>
     <canvas id="asl-cam-canvas" class="asl-cam-canvas asl-mirrored"></canvas>
     <div class="asl-cam-placeholder" id="asl-cam-placeholder">
-      <p>Click <strong>Start Webcam</strong> to run MediaPipe Hands (21 landmarks) in your browser with live Canvas skeleton overlay.</p>
+      <p>Nhấn <strong>Bật Webcam</strong> để chạy MediaPipe Hands (21 điểm mốc) trực tiếp trên trình duyệt kèm khung xương Canvas.</p>
     </div>
   </div>
 </div>
@@ -611,11 +631,16 @@ WEBCAM_JS_CSS_TEMPLATE = """
 .asl-cam-stage {
     position: relative;
     width: 100%;
-    height: 340px;
+    height: 456px;
     background: var(--asl-stage-bg);
     border-radius: var(--asl-radius-sm);
     overflow: hidden;
     border: 1px solid var(--asl-stage-border);
+}
+@media (max-width: 768px) {
+    .asl-cam-stage {
+        height: 290px;
+    }
 }
 .asl-cam-video,
 .asl-cam-canvas {
@@ -731,7 +756,7 @@ function drawSkeleton(landmarks) {
 
 async function ensureLandmarker() {
   if (handLandmarker) return handLandmarker;
-  setPill("Loading MediaPipe JS...", "asl-pill-idle");
+  setPill("Đang tải MediaPipe JS...", "asl-pill-idle");
   const visionPkg = await import(TASKS_ESM);
   const { FilesetResolver, HandLandmarker } = visionPkg;
   const vision = await FilesetResolver.forVisionTasks(TASKS_WASM);
@@ -745,7 +770,7 @@ async function ensureLandmarker() {
       minTrackingConfidence: 0.5
     });
     activeDelegate = "GPU";
-    setPill("Live (GPU)", "asl-pill-live");
+    setPill("Đang chạy (GPU)", "asl-pill-live");
   } catch (_gpuErr) {
     handLandmarker = await HandLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: HAND_MODEL, delegate: "CPU" },
@@ -756,7 +781,7 @@ async function ensureLandmarker() {
       minTrackingConfidence: 0.5
     });
     activeDelegate = "CPU";
-    setPill("Live (CPU)", "asl-pill-live");
+    setPill("Đang chạy (CPU)", "asl-pill-live");
   }
   return handLandmarker;
 }
@@ -783,7 +808,7 @@ function loop() {
       fpsFrames = 0;
       fpsWindowStart = nowMs;
     }
-    metrics.textContent = `${currentFps} FPS • Landmarks: ${hasHand ? "21/21" : "None"}`;
+    metrics.textContent = `${currentFps} FPS • Điểm mốc: ${hasHand ? "21/21" : "Không thấy"}`;
 
     if (nowMs - lastEmitTime >= 33) {
       if (hasHand) {
@@ -813,7 +838,7 @@ async function startCamera() {
   try {
     await ensureLandmarker();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error("Browser webcam API (getUserMedia) unavailable.");
+      throw new Error("Trình duyệt không hỗ trợ API webcam (getUserMedia).");
     }
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
@@ -829,12 +854,12 @@ async function startCamera() {
     sentEmptyAfterLoss = false;
     fpsFrames = 0;
     fpsWindowStart = performance.now();
-    if (!pill.textContent.startsWith("Live")) {
-      setPill(`Live (${activeDelegate})`, "asl-pill-live");
+    if (!pill.textContent.startsWith("Đang chạy")) {
+      setPill(`Đang chạy (${activeDelegate})`, "asl-pill-live");
     }
     rafId = window.requestAnimationFrame(loop);
   } catch (err) {
-    setPill("Webcam/MediaPipe Error", "asl-pill-err");
+    setPill("Lỗi Webcam / MediaPipe", "asl-pill-err");
     metrics.textContent = err && err.message ? err.message : String(err);
     startBtn.disabled = false;
     stopBtn.disabled = true;
@@ -856,8 +881,8 @@ function stopCamera() {
   placeholder.style.display = "flex";
   startBtn.disabled = false;
   stopBtn.disabled = true;
-  setPill("Camera Off", "asl-pill-idle");
-  metrics.textContent = "0 FPS • Landmarks: --";
+  setPill("Chưa bật camera", "asl-pill-idle");
+  metrics.textContent = "0 FPS • Điểm mốc: --";
   trigger('landmarks', { landmarks: null, active: false });
 }
 
@@ -930,13 +955,13 @@ function applyTheme(isDark) {
   document.body.classList.toggle("dark", isDark);
   if (btn) {
     btn.setAttribute("aria-pressed", isDark ? "true" : "false");
-    btn.setAttribute("title", isDark ? "Switch to Light Mode" : "Switch to Dark Mode");
+    btn.setAttribute("title", isDark ? "Chuyển sang chế độ Sáng" : "Chuyển sang chế độ Tối");
   }
   if (iconSlot) {
     iconSlot.innerHTML = isDark ? SUN_SVG : MOON_SVG;
   }
   if (labelSlot) {
-    labelSlot.textContent = isDark ? "Light" : "Dark";
+    labelSlot.textContent = isDark ? "Sáng" : "Tối";
   }
 }
 
@@ -965,19 +990,19 @@ def _build_header_html() -> str:
     logo_tag = ""
     if LOGO_PATH.is_file():
         encoded = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
-        logo_tag = f'<img src="data:image/png;base64,{encoded}" alt="ASL Logo" />'
+        logo_tag = f'<img src="data:image/png;base64,{encoded}" alt="Logo ASL" />'
     return (
         '<div class="asl-header">'
         '<div class="asl-header-brand">'
         f"{logo_tag}"
         "<div>"
-        "<h1>ASL Recognition System</h1>"
-        "<p>Recognize ASL alphabet hand signs via webcam or image upload and build sentences in real time.</p>"
+        "<h1>Hệ thống nhận diện ASL</h1>"
+        "<p>Nhận diện ký hiệu chữ cái ASL qua webcam hoặc ảnh tải lên và ghép thành câu theo thời gian thực.</p>"
         "</div>"
         "</div>"
-        '<button type="button" id="asl-theme-toggle" class="asl-theme-toggle" aria-label="Toggle Light/Dark theme" aria-pressed="false">'
+        '<button type="button" id="asl-theme-toggle" class="asl-theme-toggle" aria-label="Chuyển chế độ Sáng/Tối" aria-pressed="false">'
         '<span id="asl-theme-icon"></span>'
-        '<span id="asl-theme-label">Dark</span>'
+        '<span id="asl-theme-label">Tối</span>'
         "</button>"
         "</div>"
     )
@@ -1012,34 +1037,34 @@ _ICON_ERROR = (
 )
 
 ASL_REFERENCE_ITEMS: tuple[tuple[str, str, bool], ...] = (
-    ("A", "Closed fist, thumb upright on side", False),
-    ("B", "4 fingers straight up, thumb tucked", False),
-    ("C", "All fingers curved in a C arc", False),
-    ("D", "Index up, thumb & middle touch", False),
-    ("E", "Fingers curled down onto thumb", False),
-    ("F", "Thumb & index circle, 3 fingers up", False),
-    ("G", "Index & thumb point sideways", False),
-    ("H", "Index & middle point sideways", False),
-    ("I", "Pinky straight up, fist closed", False),
-    ("J", "Pinky extended, curved J pose", False),
-    ("K", "Index & middle V, thumb between", False),
-    ("L", "Index up + thumb out in L shape", False),
-    ("M", "3 fingers draped over thumb", False),
-    ("N", "2 fingers draped over thumb", False),
-    ("O", "All fingertips meet thumb in O", False),
-    ("P", "K pose tilted downward", False),
-    ("Q", "G pose tilted downward", False),
-    ("R", "Index & middle crossed upright", False),
-    ("S", "Closed fist, thumb across front", False),
-    ("T", "Fist with thumb under index", False),
-    ("U", "Index & middle straight together", False),
-    ("V", "Index & middle spread in V", False),
-    ("W", "Index, middle & ring spread up", False),
-    ("X", "Index hooked, other fingers closed", False),
-    ("Y", "Thumb & pinky extended out", False),
-    ("Z", "Index pointing out, others closed", False),
-    ("space", "Open palm angled up-left (adds space)", True),
-    ("del", "Fingers angled down-left (deletes char)", True),
+    ("A", "Nắm tay lại, ngón cái dựng dọc bên hông", False),
+    ("B", "4 ngón duỗi thẳng lên, ngón cái gập vào trong", False),
+    ("C", "Các ngón khum cong tạo hình chữ C", False),
+    ("D", "Ngón trỏ dựng thẳng, ngón cái chạm ngón giữa", False),
+    ("E", "Các ngón co lại đặt lên ngón cái", False),
+    ("F", "Ngón cái và trỏ tạo vòng tròn, 3 ngón còn lại dựng lên", False),
+    ("G", "Ngón trỏ và ngón cái chỉ ngang sang bên", False),
+    ("H", "Ngón trỏ và ngón giữa duỗi chỉ ngang sang bên", False),
+    ("I", "Ngón út dựng thẳng, các ngón khác nắm lại", False),
+    ("J", "Ngón út duỗi ra, vẽ nhẹ đường cong chữ J", False),
+    ("K", "Ngón trỏ và giữa xòe chữ V, ngón cái chèn giữa", False),
+    ("L", "Ngón trỏ dựng lên và ngón cái mở ngang thành chữ L", False),
+    ("M", "3 ngón (trỏ, giữa, áp út) gập phủ lên ngón cái", False),
+    ("N", "2 ngón (trỏ, giữa) gập phủ lên ngón cái", False),
+    ("O", "Các đầu ngón tay chụm chạm ngón cái thành chữ O", False),
+    ("P", "Dáng chữ K nhưng chúc bàn tay xuống dưới", False),
+    ("Q", "Dáng chữ G nhưng chúc bàn tay xuống dưới", False),
+    ("R", "Ngón trỏ và ngón giữa bắt chéo dựng thẳng", False),
+    ("S", "Nắm chặt tay, ngón cái vắt ngang phía trước", False),
+    ("T", "Nắm tay, kẹp đầu ngón cái dưới ngón trỏ", False),
+    ("U", "Ngón trỏ và ngón giữa duỗi thẳng khép sát nhau", False),
+    ("V", "Ngón trỏ và ngón giữa xòe rộng tạo chữ V", False),
+    ("W", "3 ngón trỏ, giữa, áp út xòe thẳng lên trên", False),
+    ("X", "Ngón trỏ cong hình móc câu, các ngón khác nắm", False),
+    ("Y", "Mở ngón cái và ngón út ra ngoài, 3 ngón giữa gập", False),
+    ("Z", "Ngón trỏ chỉ thẳng ra, các ngón khác nắm lại", False),
+    ("space", "Mở rộng bàn tay nghiêng lên trái (thêm dấu cách)", True),
+    ("del", "Các ngón chúc xuống trái (xóa ký tự cuối)", True),
 )
 
 
@@ -1056,9 +1081,46 @@ def _build_asl_reference_html() -> str:
     return f'<div class="asl-ref-grid">{"".join(cards)}</div>'
 
 
+def _localize_message(message: str | None) -> str:
+    """Translate internal English status/action strings to Vietnamese for UI display."""
+    if not message:
+        return ""
+    text = str(message).strip()
+    exact = {
+        "Added space": "Đã thêm dấu cách",
+        "Delete ignored (sentence is empty)": "Bỏ qua xóa (câu đang trống)",
+        "Deleted last character": "Đã xóa ký tự cuối",
+        "No hand detected — waiting for sign...": "Chưa thấy bàn tay — hãy đưa tay vào khung hình...",
+        "Stabilizing prediction...": "Đang ổn định nhận diện...",
+        "Invalid or empty image input.": "Dữ liệu ảnh đầu vào không hợp lệ hoặc trống.",
+        "No hand detected in frame.": "Không phát hiện bàn tay trong khung hình.",
+        "Hand detected": "Đã thấy bàn tay",
+    }
+    if text in exact:
+        return exact[text]
+    if text.startswith("Added '") and text.endswith("'"):
+        return f"Đã thêm {text[6:]}"
+    if text.startswith("Confirmed: "):
+        inner = _localize_message(text[len("Confirmed: "):])
+        return f"Đã ghi nhận: {inner}"
+    if text.startswith("Hold '") and "' steady (" in text and text.endswith(")"):
+        sign_end = text.index("' steady (")
+        sign_val = text[len("Hold '"):sign_end]
+        pct_val = text[sign_end + len("' steady ("):-1]
+        return f"Giữ ổn định dấu '{sign_val}' ({pct_val})"
+    if text.startswith("Locked '") and "' to prevent repeat" in text:
+        sign_end = text.index("' to prevent repeat")
+        sign_val = text[len("Locked '"):sign_end]
+        return f"Đã khóa '{sign_val}' để tránh lặp — đổi dấu khác hoặc hạ tay xuống."
+    if text.startswith("Invalid landmark payload: "):
+        detail = text[len("Invalid landmark payload: "):]
+        return f"Dữ liệu điểm mốc không hợp lệ: {detail}"
+    return text
+
+
 def _format_confidence(confidence: float | None, supports_proba: bool) -> str:
     if not supports_proba or confidence is None:
-        return "N/A (model does not expose predict_proba)"
+        return "Không khả dụng (mô hình không hỗ trợ predict_proba)"
     return f"{confidence:.2%}"
 
 
@@ -1066,17 +1128,23 @@ def _render_image_status_html(result: InferenceResult, supports_proba: bool) -> 
     if not result.is_valid_input:
         return (
             '<div class="asl-status-card">'
-            f'<span class="asl-status-badge asl-badge-err">{_ICON_ERROR} Invalid Input</span>'
-            f'<div class="asl-pred-meta">{html.escape(result.status_message)}</div>'
+            f'<span class="asl-status-badge asl-badge-err">{_ICON_ERROR} Ảnh không hợp lệ</span>'
+            '<div class="asl-hero-sign-wrap">'
+            '<div class="asl-hero-box"><span class="asl-pred-sign">&times;</span></div>'
+            f'<div class="asl-pred-meta">{html.escape(_localize_message(result.status_message))}</div>'
+            "</div>"
             "</div>"
         )
 
     if not result.hand_detected:
         return (
             '<div class="asl-status-card">'
-            f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} No Hand Detected</span>'
-            '<div class="asl-pred-meta">No hand landmarks were detected. '
-            "Ensure a single hand is clearly visible, well-lit, and inside the frame.</div>"
+            f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} Không thấy bàn tay</span>'
+            '<div class="asl-hero-sign-wrap">'
+            '<div class="asl-hero-box"><span class="asl-pred-sign">?</span></div>'
+            '<div class="asl-pred-meta">Không phát hiện được bàn tay. '
+            "Hãy đảm bảo chỉ có một bàn tay rõ nét, đủ sáng và nằm trong khung hình.</div>"
+            "</div>"
             "</div>"
         )
 
@@ -1084,11 +1152,11 @@ def _render_image_status_html(result: InferenceResult, supports_proba: bool) -> 
     conf_text = html.escape(_format_confidence(result.confidence, supports_proba))
     return (
         '<div class="asl-status-card">'
-        f'<span class="asl-status-badge asl-badge-ok">{_ICON_CONFIRMED} Hand Detected</span>'
+        f'<span class="asl-status-badge asl-badge-ok">{_ICON_CONFIRMED} Đã thấy bàn tay</span>'
         '<div class="asl-hero-sign-wrap">'
         f'<div class="asl-hero-box"><span class="asl-pred-sign">{label_text}</span></div>'
-        f'<div class="asl-pred-meta">Confidence: <strong>{conf_text}</strong><br/>'
-        f"Latency: {result.latency_ms:.1f} ms</div>"
+        f'<div class="asl-pred-meta">Độ tin cậy: <strong>{conf_text}</strong><br/>'
+        f"Độ trễ: {result.latency_ms:.1f} ms</div>"
         "</div>"
         "</div>"
     )
@@ -1106,10 +1174,10 @@ def _render_webcam_status_html(
     if not camera_active or not is_valid_input:
         return (
             '<div class="asl-status-card">'
-            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Camera Off</span>'
+            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Chưa bật camera</span>'
             '<div class="asl-hero-sign-wrap">'
             '<div class="asl-hero-box"><span class="asl-pred-sign">&ndash;</span></div>'
-            '<div class="asl-pred-meta">Click <strong>Start Webcam</strong> on the left to begin real-time ASL recognition.</div>'
+            '<div class="asl-pred-meta">Nhấn <strong>Bật Webcam</strong> ở khung bên trái để bắt đầu nhận diện ASL theo thời gian thực.</div>'
             "</div>"
             '<div class="asl-progress-track"><div class="asl-progress-fill" style="width:0%"></div></div>'
             "</div>"
@@ -1118,24 +1186,24 @@ def _render_webcam_status_html(
     if not hand_detected:
         return (
             '<div class="asl-status-card">'
-            f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} No Hand Detected</span>'
+            f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} Không thấy bàn tay</span>'
             '<div class="asl-hero-sign-wrap">'
             '<div class="asl-hero-box"><span class="asl-pred-sign">?</span></div>'
-            f'<div class="asl-pred-meta">{html.escape(update.status_message)}</div>'
+            f'<div class="asl-pred-meta">{html.escape(_localize_message(update.status_message))}</div>'
             "</div>"
             '<div class="asl-progress-track"><div class="asl-progress-fill" style="width:0%"></div></div>'
             "</div>"
         )
 
     raw_text = html.escape(predicted_label or "-")
-    stable_text = html.escape(update.smoothed_label or "Stabilizing...")
+    stable_text = html.escape(update.smoothed_label or "Đang ổn định...")
     conf_text = html.escape(_format_confidence(confidence, supports_proba))
     pct = max(0, min(100, int(round(update.dwell_progress * 100))))
 
     is_confirmed = update.committed_action is not None or pct >= 100
     badge_cls = "asl-badge-ok" if is_confirmed else "asl-badge-info"
     badge_icon = _ICON_CONFIRMED if is_confirmed else _ICON_RECOGNIZING
-    badge_label = "Sign Confirmed" if is_confirmed else "Recognizing"
+    badge_label = "Đã ghi nhận ký tự" if is_confirmed else "Đang nhận diện"
 
     return (
         '<div class="asl-status-card">'
@@ -1143,17 +1211,13 @@ def _render_webcam_status_html(
         '<div class="asl-hero-sign-wrap">'
         f'<div class="asl-hero-box"><span class="asl-pred-sign">{raw_text}</span></div>'
         '<div class="asl-pred-meta">'
-        f"Smoothed: <strong>{stable_text}</strong> &bull; Confidence: <strong>{conf_text}</strong><br/>"
-        f"{html.escape(update.status_message)}"
+        f"Làm mượt: <strong>{stable_text}</strong> &bull; Độ tin cậy: <strong>{conf_text}</strong><br/>"
+        f"{html.escape(_localize_message(update.status_message))}"
         "</div>"
         "</div>"
         f'<div class="asl-progress-track"><div class="asl-progress-fill" style="width:{pct}%"></div></div>'
         "</div>"
     )
-
-
-def _format_char_count(text: str) -> str:
-    return f"Characters: **{len(text)}**"
 
 
 def _discover_example_images() -> list[list[str]]:
@@ -1164,43 +1228,6 @@ def _discover_example_images() -> list[list[str]]:
         p for p in EXAMPLES_DIR.iterdir() if p.is_file() and p.suffix.lower() in supported
     )
     return [[str(p)] for p in paths]
-
-
-def _build_about_markdown(predictor: ASLPredictor) -> str:
-    summary = predictor.get_model_summary()
-    steps_md = " → ".join(f"`{name}` (`{cls}`)" for name, cls in summary["pipeline_steps"])
-    classes_md = ", ".join(f"`{cls}`" for cls in summary["display_classes"])
-    bone_rows = "\n".join(
-        f"| {idx} | `({p}, {c})` | `landmarks[{c}] - landmarks[{p}]` |"
-        for idx, (p, c) in enumerate(BONES)
-    )
-
-    return f"""
-### Project Overview
-**ASL Recognition System** recognizes American Sign Language (ASL) fingerspelling signs from uploaded images and live browser webcam streams, and composes recognized characters into a text buffer.
-
-### System Pipeline
-1. **Hand Landmark Extraction:** MediaPipe Hands detects up to 1 hand and extracts **21 3D landmarks** `(x, y, z)`.
-2. **60D Bone Vector Representation:** Computes `landmarks[child] - landmarks[parent]` across **20 anatomical bone pairs** (`20 × 3 = 60` features) without extra geometric normalization.
-3. **Classification (`Pipeline`):** Pre-trained Scikit-learn pipeline ({steps_md}) standardizes the 60D vector and classifies with an RBF-kernel Support Vector Machine.
-4. **No-Hand / Nothing Handling:** When MediaPipe detects no hand, inference stops immediately and returns a *No hand detected* state instead of feeding a zero-padded vector to the SVM.
-5. **Temporal Filtering & Dwell Time:** Webcam streaming uses majority-vote frame smoothing, a confidence threshold, a configurable Dwell Time lock, and anti-repeat protection so steady signs are added cleanly once.
-
-### Loaded Model Inspection
-- **Model File:** `{summary['model_path']}`
-- **Feature Dimension:** `{summary['feature_dim']}D` (`{summary['num_bones']}` bones × 3 axes)
-- **Total Trained Classes:** `{summary['num_classes']}`
-- **Class Labels (`0..{summary['num_classes'] - 1}`):** {classes_md}
-- **Supports `predict_proba()`:** `{summary['supports_predict_proba']}`
-- **Contains `'Nothing'` Class in Model:** `{summary['has_nothing_class']}`
-
-> **Note on Label Mapping:** `Best_SVM_RBF_5_bone.pkl` stores integer class indices `0..27`. By inspecting the model's support vector geometry and testing canonical hand poses, indices `0..25` map to `A..Z`, `26` maps to `del`, and `27` maps to `space`. You can override this mapping at any time by placing a `models/class_mapping.json` file.
-
-### Exact 20 Bone Connections (`BONES`)
-| Index | `(parent, child)` | Bone Vector Formula |
-| :---: | :---: | :--- |
-{bone_rows}
-"""
 
 
 def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
@@ -1221,102 +1248,74 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
 
         if startup_error is not None or predictor is None:
             gr.Markdown(
-                f"### Startup Error\n"
-                f"Failed to initialize the ASL model or MediaPipe Hands:\n\n"
-                f"```\n{startup_error or 'Unknown error'}\n```"
+                f"### Lỗi khởi động\n"
+                f"Không thể khởi tạo mô hình ASL hoặc MediaPipe Hands:\n\n"
+                f"```\n{startup_error or 'Lỗi không xác định'}\n```"
             )
             return demo
 
         session_builder = gr.State(create_session_builder)
         session_ui_state = gr.State(create_session_ui_state)
-        last_image_label = gr.State(None)
         ui_timer = gr.Timer(value=0.4)
-
-        # Shared sentence synchronization outputs (updated together per session)
-        def _sync_sentence_outputs(
-            builder: SentenceBuilder,
-            action_text: str,
-        ) -> tuple[str, str, str, str, str, SentenceBuilder]:
-            text = builder.text
-            return (
-                text,
-                text,
-                text,
-                _format_char_count(text),
-                action_text,
-                builder,
-            )
 
         with gr.Tabs():
             # -----------------------------------------------------------------
             # TAB 1: IMAGE RECOGNITION
             # -----------------------------------------------------------------
-            with gr.Tab("Image Recognition"):
+            with gr.Tab("Nhận diện ảnh"):
+                example_items = _discover_example_images()
                 with gr.Row():
                     with gr.Column(scale=1):
                         image_input = gr.Image(
                             sources=["upload", "clipboard"],
                             type="numpy",
-                            label="Input Image",
-                            height=360,
+                            label="Ảnh đầu vào",
+                            height=340,
                         )
                         image_flip = gr.Checkbox(
                             value=False,
-                            label="Mirror / Flip Horizontally",
-                            info="Enable if your uploaded image needs horizontal mirroring to match selfie-view orientation.",
+                            label="Lật / Soi gương ngang",
+                            info="Bật nếu ảnh tải lên bị ngược chiều so với góc nhìn selfie.",
                         )
-                        with gr.Row():
-                            recognize_btn = gr.Button("Recognize Sign", variant="primary")
-                            clear_img_btn = gr.Button("Clear Image")
+                        with gr.Row(elem_classes=["asl-btn-row"]):
+                            recognize_btn = gr.Button("Nhận diện", variant="primary")
+                            clear_img_btn = gr.Button("Xóa ảnh")
+
+                        if example_items:
+                            gr.Examples(
+                                examples=example_items,
+                                inputs=[image_input],
+                                label="Ảnh ASL mẫu",
+                                cache_examples=False,
+                            )
 
                     with gr.Column(scale=1):
                         image_output = gr.Image(
                             type="numpy",
-                            label="Skeleton Visualization (21 Landmarks)",
-                            height=360,
+                            label="Khung xương bàn tay (21 điểm mốc)",
+                            height=340,
                             interactive=False,
                         )
                         image_status = gr.HTML(
                             '<div class="asl-status-card">'
-                            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Ready</span>'
-                            '<div class="asl-pred-meta">Upload an ASL hand image or select an example below.</div>'
+                            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Sẵn sàng</span>'
+                            '<div class="asl-hero-sign-wrap">'
+                            '<div class="asl-hero-box"><span class="asl-pred-sign">&ndash;</span></div>'
+                            '<div class="asl-pred-meta">Tải lên ảnh bàn tay ASL hoặc chọn một ảnh mẫu ở bên trái để nhận diện.</div>'
+                            "</div>"
                             "</div>"
                         )
                         image_probs = gr.Label(
                             num_top_classes=5,
-                            label="Confidence & Top Predictions",
+                            label="Độ tin cậy & Top dự đoán",
                         )
-
-                with gr.Row(elem_classes=["asl-btn-row"]):
-                    add_img_sign_btn = gr.Button(
-                        "Add Predicted Sign to Sentence", variant="secondary"
-                    )
-                    img_space_btn = gr.Button("Space")
-                    img_del_btn = gr.Button("Delete")
-                    img_clear_sent_btn = gr.Button("Clear Sentence")
-
-                img_sentence_preview = gr.Textbox(
-                    label="Current Session Sentence",
-                    placeholder="Recognized signs added to your sentence appear here...",
-                    lines=2,
-                    interactive=False,
-                )
-
-                example_items = _discover_example_images()
-                if example_items:
-                    gr.Examples(
-                        examples=example_items,
-                        inputs=[image_input],
-                        label="Sample ASL Images",
-                        cache_examples=False,
-                    )
 
             # -----------------------------------------------------------------
             # TAB 2: REAL-TIME WEBCAM
             # -----------------------------------------------------------------
-            with gr.Tab("Real-time Webcam"):
+            with gr.Tab("Webcam trực tiếp"):
                 with gr.Row():
-                    with gr.Column(scale=6):
+                    with gr.Column(scale=1):
                         webcam_widget = gr.HTML(
                             value="",
                             html_template=WEBCAM_JS_HTML_TEMPLATE,
@@ -1325,56 +1324,56 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             elem_id="asl-browser-webcam",
                         )
 
-                    with gr.Column(scale=5):
+                    with gr.Column(scale=1):
                         webcam_status = gr.HTML(
                             '<div class="asl-status-card">'
-                            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Camera Off</span>'
+                            f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Chưa bật camera</span>'
                             '<div class="asl-hero-sign-wrap">'
                             '<div class="asl-hero-box"><span class="asl-pred-sign">&ndash;</span></div>'
-                            '<div class="asl-pred-meta">Click <strong>Start Webcam</strong> on the left to begin real-time ASL recognition.</div>'
+                            '<div class="asl-pred-meta">Nhấn <strong>Bật Webcam</strong> ở khung bên trái để bắt đầu nhận diện ASL theo thời gian thực.</div>'
                             "</div>"
                             '<div class="asl-progress-track"><div class="asl-progress-fill" style="width:0%"></div></div>'
                             "</div>"
                         )
                         webcam_probs = gr.Label(
                             num_top_classes=5,
-                            label="Live Confidence",
+                            label="Độ tin cậy trực tiếp",
                         )
                         webcam_sentence = gr.Textbox(
-                            label="Live Session Sentence",
-                            placeholder="Confirmed signs from webcam appear here...",
+                            label="Câu đang ghép trực tiếp",
+                            placeholder="Các ký hiệu đã xác nhận từ webcam sẽ hiện ở đây...",
                             interactive=False,
                             lines=2,
                         )
                         webcam_dwell_note = gr.Textbox(
-                            label="Stabilizer Status",
-                            value="Camera off — click Start Webcam to begin",
+                            label="Trạng thái bộ lọc ổn định",
+                            value="Chưa bật camera — nhấn Bật Webcam để bắt đầu",
                             interactive=False,
                             lines=1,
                         )
                         with gr.Row(elem_classes=["asl-btn-row"]):
-                            wc_space_btn = gr.Button("Space")
-                            wc_del_btn = gr.Button("Delete")
-                            wc_clear_btn = gr.Button("Clear")
-                            wc_reset_btn = gr.Button("Reset")
+                            wc_space_btn = gr.Button("Dấu cách")
+                            wc_del_btn = gr.Button("Xóa ký tự")
+                            wc_clear_btn = gr.Button("Xóa câu")
+                            wc_reset_btn = gr.Button("Đặt lại")
 
-                with gr.Accordion("Streaming & Stabilization Settings", open=False):
+                with gr.Accordion("Cài đặt luồng & độ ổn định", open=False):
                     with gr.Row():
                         dwell_slider = gr.Slider(
                             minimum=0.3,
                             maximum=3.0,
                             value=1.2,
                             step=0.1,
-                            label="Dwell Time (seconds)",
-                            info="Duration a smoothed sign must remain steady to be added.",
+                            label="Thời gian giữ dấu (giây)",
+                            info="Thời gian giữ ổn định một ký hiệu trước khi tự động thêm vào câu.",
                         )
                         conf_slider = gr.Slider(
                             minimum=0.10,
                             maximum=0.95,
                             value=0.45,
                             step=0.05,
-                            label="Confidence Threshold",
-                            info="Frames below this confidence are filtered out.",
+                            label="Ngưỡng độ tin cậy",
+                            info="Bỏ qua các khung hình có độ tin cậy thấp hơn ngưỡng này.",
                         )
                     with gr.Row():
                         window_slider = gr.Slider(
@@ -1382,149 +1381,87 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                             maximum=11,
                             value=5,
                             step=2,
-                            label="Temporal Smoothing Window (frames)",
+                            label="Cửa sổ làm mượt (khung hình)",
+                            info="Số khung hình liên tiếp dùng để bỏ phiếu ổn định dự đoán.",
                         )
                         webcam_flip = gr.Checkbox(
                             value=False,
-                            label="Extra Horizontal Flip",
-                            info="Browser camera uses selfie orientation by default; enable only if your camera feed appears inverted.",
+                            label="Lật ngang bổ sung",
+                            info="Camera trình duyệt mặc định dùng góc nhìn selfie; chỉ bật nếu hình bị ngược.",
                         )
 
-                with gr.Accordion("ASL Sign Reference Guide (A–Z, Space, Delete)", open=False):
+                with gr.Accordion("Bảng hướng dẫn ký hiệu ASL (A–Z, Dấu cách, Xóa)", open=False):
                     gr.HTML(_build_asl_reference_html())
-
-            # -----------------------------------------------------------------
-            # TAB 3: SENTENCE BUILDER
-            # -----------------------------------------------------------------
-            with gr.Tab("Sentence Builder"):
-                gr.Markdown(
-                    "### Session Sentence Builder\n"
-                    "- **Letters (`A–Z`)**: append the recognized letter.\n"
-                    "- **`space`**: append a whitespace character.\n"
-                    "- **`del`**: remove the last character.\n"
-                    "- **`Clear`**: reset the entire sentence buffer.\n\n"
-                    "*Each browser session maintains its own independent state.*"
-                )
-                sb_sentence_display = gr.Textbox(
-                    label="Current Sentence",
-                    placeholder="Build your sentence from Image Recognition, Real-time Webcam, or manual controls...",
-                    lines=4,
-                    interactive=False,
-                )
-                with gr.Row():
-                    sb_char_count = gr.Markdown("Characters: **0**")
-                    sb_action_log = gr.Textbox(
-                        label="Last Action",
-                        value="Ready",
-                        interactive=False,
-                        lines=1,
-                    )
-                with gr.Row(elem_classes=["asl-btn-row"]):
-                    sb_space_btn = gr.Button("Space", variant="secondary")
-                    sb_del_btn = gr.Button("Delete", variant="secondary")
-                    sb_clear_btn = gr.Button("Clear", variant="stop")
-
-                with gr.Row():
-                    sb_token_dropdown = gr.Dropdown(
-                        choices=predictor.display_classes,
-                        value=predictor.display_classes[0] if predictor.display_classes else "A",
-                        label="Apply Sign Token Manually",
-                    )
-                    sb_apply_btn = gr.Button("Apply Token", variant="primary")
-
-            # -----------------------------------------------------------------
-            # TAB 4: ABOUT PROJECT
-            # -----------------------------------------------------------------
-            with gr.Tab("About Project"):
-                gr.Markdown(_build_about_markdown(predictor))
 
         # =====================================================================
         # EVENT HANDLERS
         # =====================================================================
         sentence_sync_outputs = [
-            img_sentence_preview,
             webcam_sentence,
-            sb_sentence_display,
-            sb_char_count,
-            sb_action_log,
+            webcam_dwell_note,
             session_builder,
         ]
 
         def on_predict_image(
             image: np.ndarray | None,
             flip: bool,
-        ) -> tuple[np.ndarray | None, str, dict[str, float], str | None]:
+        ) -> tuple[np.ndarray | None, str, dict[str, float]]:
             if image is None:
                 empty_html = (
                     '<div class="asl-status-card">'
-                    f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} No Image</span>'
-                    '<div class="asl-pred-meta">Upload or select an image to recognize a sign.</div>'
+                    f'<span class="asl-status-badge asl-badge-warn">{_ICON_HAND_WARN} Chưa có ảnh</span>'
+                    '<div class="asl-hero-sign-wrap">'
+                    '<div class="asl-hero-box"><span class="asl-pred-sign">!</span></div>'
+                    '<div class="asl-pred-meta">Hãy tải lên hoặc chọn một ảnh ở bên trái để nhận diện ký hiệu.</div>'
+                    "</div>"
                     "</div>"
                 )
-                return None, empty_html, {}, None
+                return None, empty_html, {}
 
             result = predictor.predict_image(image, flip_horizontal=bool(flip))
             status_html = _render_image_status_html(result, predictor.supports_proba)
             probs = result.top_probabilities if (result.hand_detected and predictor.supports_proba) else {}
-            pred_token = result.predicted_label if result.hand_detected else None
-            return result.annotated_image, status_html, probs, pred_token
+            return result.annotated_image, status_html, probs
 
-        def on_clear_image() -> tuple[None, None, str, dict[str, float], None]:
+        def on_clear_image() -> tuple[None, None, str, dict[str, float]]:
             ready_html = (
                 '<div class="asl-status-card">'
-                f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Ready</span>'
-                '<div class="asl-pred-meta">Upload an ASL hand image or select an example below.</div>'
+                f'<span class="asl-status-badge asl-badge-idle">{_ICON_CAMERA_OFF} Sẵn sàng</span>'
+                '<div class="asl-hero-sign-wrap">'
+                '<div class="asl-hero-box"><span class="asl-pred-sign">&ndash;</span></div>'
+                '<div class="asl-pred-meta">Tải lên ảnh bàn tay ASL hoặc chọn một ảnh mẫu ở bên trái để nhận diện.</div>'
+                "</div>"
                 "</div>"
             )
-            return None, None, ready_html, {}, None
-
-        def on_add_predicted_sign(
-            token: str | None,
-            builder: SentenceBuilder | None,
-        ) -> tuple[str, str, str, str, str, SentenceBuilder]:
-            state = _ensure_builder(builder)
-            if not token:
-                return _sync_sentence_outputs(state, "No detected sign to add")
-            action = state.apply_token(token)
-            return _sync_sentence_outputs(state, action or "No change")
+            return None, None, ready_html, {}
 
         def on_manual_space(
             builder: SentenceBuilder | None,
-        ) -> tuple[str, str, str, str, str, SentenceBuilder]:
+        ) -> tuple[str, str, SentenceBuilder]:
             state = _ensure_builder(builder)
             state.add_space()
-            return _sync_sentence_outputs(state, "Added space")
+            return state.text, "Đã thêm dấu cách", state
 
         def on_manual_delete(
             builder: SentenceBuilder | None,
-        ) -> tuple[str, str, str, str, str, SentenceBuilder]:
+        ) -> tuple[str, str, SentenceBuilder]:
             state = _ensure_builder(builder)
             action = state.apply_token("del")
-            return _sync_sentence_outputs(state, action or "Delete ignored")
+            return state.text, _localize_message(action) or "Bỏ qua xóa", state
 
         def on_manual_clear(
             builder: SentenceBuilder | None,
-        ) -> tuple[str, str, str, str, str, SentenceBuilder]:
+        ) -> tuple[str, str, SentenceBuilder]:
             state = _ensure_builder(builder)
             state.clear()
-            return _sync_sentence_outputs(state, "Cleared sentence")
-
-        def on_apply_dropdown_token(
-            token: str | None,
-            builder: SentenceBuilder | None,
-        ) -> tuple[str, str, str, str, str, SentenceBuilder]:
-            state = _ensure_builder(builder)
-            if not token:
-                return _sync_sentence_outputs(state, "No token selected")
-            action = state.apply_token(token)
-            return _sync_sentence_outputs(state, action or "No change")
+            return state.text, "Đã xóa toàn bộ câu", state
 
         def on_reset_stabilizer(
             builder: SentenceBuilder | None,
-        ) -> tuple[str, str, SentenceBuilder]:
+        ) -> tuple[str, SentenceBuilder]:
             state = _ensure_builder(builder)
             state.reset_tracking()
-            return "Stabilizer reset — ready for next sign", "Reset stabilizer", state
+            return "Đã đặt lại bộ lọc — sẵn sàng cho ký hiệu tiếp theo", state
 
         def on_webcam_landmarks(
             dwell_time: float,
@@ -1587,30 +1524,20 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             return probs_out, sentence_out
 
         def on_ui_timer_tick(
-            builder: SentenceBuilder | None,
             ui_state: dict[str, Any] | None,
-        ) -> tuple[Any, Any, Any, Any, Any, Any]:
+        ) -> tuple[Any, Any]:
             cache = _ensure_ui_state(ui_state)
             snap = cache.get("snapshot")
             if snap is None or snap[0] == cache.get("rendered_seq"):
-                return (
-                    gr.skip(),
-                    gr.skip(),
-                    gr.skip(),
-                    gr.skip(),
-                    gr.skip(),
-                    gr.skip(),
-                )
+                return gr.skip(), gr.skip()
 
             seq, is_valid, hand_detected, pred_label, conf, update, cam_active = snap
             cache["rendered_seq"] = seq
-            state = _ensure_builder(builder)
-            current_text = state.text
 
             dwell_text = (
-                "Camera off — click Start Webcam to begin"
+                "Chưa bật camera — nhấn Bật Webcam để bắt đầu"
                 if not cam_active
-                else update.status_message
+                else _localize_message(update.status_message)
             )
             new_fields = {
                 "status": _render_webcam_status_html(
@@ -1623,14 +1550,10 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
                     camera_active=cam_active,
                 ),
                 "dwell": dwell_text,
-                "img_sent": current_text,
-                "sb_sent": current_text,
-                "char_cnt": _format_char_count(current_text),
-                "action": update.committed_action or dwell_text,
             }
             prev = cache.setdefault("rendered_fields", {})
             outputs: list[Any] = []
-            for key in ("status", "dwell", "img_sent", "sb_sent", "char_cnt", "action"):
+            for key in ("status", "dwell"):
                 val = new_fields[key]
                 if prev.get(key) == val:
                     outputs.append(gr.skip())
@@ -1648,58 +1571,44 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
         recognize_btn.click(
             fn=on_predict_image,
             inputs=[image_input, image_flip],
-            outputs=[image_output, image_status, image_probs, last_image_label],
+            outputs=[image_output, image_status, image_probs],
         )
         image_input.change(
             fn=on_predict_image,
             inputs=[image_input, image_flip],
-            outputs=[image_output, image_status, image_probs, last_image_label],
+            outputs=[image_output, image_status, image_probs],
         )
         image_flip.change(
             fn=on_predict_image,
             inputs=[image_input, image_flip],
-            outputs=[image_output, image_status, image_probs, last_image_label],
+            outputs=[image_output, image_status, image_probs],
         )
         clear_img_btn.click(
             fn=on_clear_image,
             inputs=[],
-            outputs=[image_input, image_output, image_status, image_probs, last_image_label],
+            outputs=[image_input, image_output, image_status, image_probs],
         )
-        add_img_sign_btn.click(
-            fn=on_add_predicted_sign,
-            inputs=[last_image_label, session_builder],
+
+        # Wire webcam sentence buttons
+        wc_space_btn.click(
+            fn=on_manual_space,
+            inputs=[session_builder],
             outputs=sentence_sync_outputs,
         )
-
-        # Wire sentence buttons across all tabs
-        for btn in (img_space_btn, wc_space_btn, sb_space_btn):
-            btn.click(
-                fn=on_manual_space,
-                inputs=[session_builder],
-                outputs=sentence_sync_outputs,
-            )
-        for btn in (img_del_btn, wc_del_btn, sb_del_btn):
-            btn.click(
-                fn=on_manual_delete,
-                inputs=[session_builder],
-                outputs=sentence_sync_outputs,
-            )
-        for btn in (img_clear_sent_btn, wc_clear_btn, sb_clear_btn):
-            btn.click(
-                fn=on_manual_clear,
-                inputs=[session_builder],
-                outputs=sentence_sync_outputs,
-            )
-
-        sb_apply_btn.click(
-            fn=on_apply_dropdown_token,
-            inputs=[sb_token_dropdown, session_builder],
+        wc_del_btn.click(
+            fn=on_manual_delete,
+            inputs=[session_builder],
+            outputs=sentence_sync_outputs,
+        )
+        wc_clear_btn.click(
+            fn=on_manual_clear,
+            inputs=[session_builder],
             outputs=sentence_sync_outputs,
         )
         wc_reset_btn.click(
             fn=on_reset_stabilizer,
             inputs=[session_builder],
-            outputs=[webcam_dwell_note, sb_action_log, session_builder],
+            outputs=[webcam_dwell_note, session_builder],
         )
 
         # Wire browser MediaPipe JS landmarks event (direct queue=False HTTP endpoint)
@@ -1723,17 +1632,13 @@ def create_demo(predictor: ASLPredictor | None = None) -> gr.Blocks:
             show_progress="hidden",
         )
 
-        # Throttled UI sync for status HTML, stabilizer note, and cross-tab textboxes
+        # Throttled UI sync for status HTML and stabilizer note
         ui_timer.tick(
             fn=on_ui_timer_tick,
-            inputs=[session_builder, session_ui_state],
+            inputs=[session_ui_state],
             outputs=[
                 webcam_status,
                 webcam_dwell_note,
-                img_sentence_preview,
-                sb_sentence_display,
-                sb_char_count,
-                sb_action_log,
             ],
             show_progress="hidden",
         )
